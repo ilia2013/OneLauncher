@@ -1,0 +1,454 @@
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net } = require('electron');
+const crypto = require('crypto');
+
+// olimg:// отдаёт картинки с Modrinth/CurseForge через кэш на диске
+protocol.registerSchemesAsPrivileged([{ scheme: 'olimg', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+const fs = require('fs');
+const path = require('path');
+const { Client, Authenticator } = require('minecraft-launcher-core');
+const { getJSON, download } = require('./net');
+const { ensureJava } = require('./java');
+const content = require('./content');
+
+// Пути и настройки
+const ROOT = path.join(app.getPath('appData'), '.onelauncher');
+const DATA = path.join(ROOT, 'data');           // общие assets/libraries/versions/runtime
+const INSTANCES = path.join(ROOT, 'instances');
+const TMP = path.join(ROOT, 'tmp');
+const SETTINGS_FILE = path.join(ROOT, 'settings.json');
+[ROOT, DATA, INSTANCES, TMP].forEach(d => fs.mkdirSync(d, { recursive: true }));
+
+const DEFAULTS = { username: 'Player', ramMin: 1024, ramMax: 4096, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, closeOnLaunch: false, accent: '#1bd96a' };
+const readJSON = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } };
+const writeJSON = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+// ключ CurseForge по умолчанию (свой ключ из настроек важнее)
+const BUILTIN_CF_KEY = '$2a$10$BenzcYd03klQgCrYJE3jnOLAByKLORUoeyKS/jAVHNfEQmsk/R7A6';
+const getSettings = () => ({ ...DEFAULTS, ...readJSON(SETTINGS_FILE, {}) });
+const cfKey = () => getSettings().cfApiKey || BUILTIN_CF_KEY;
+
+let win;
+const running = new Map(); // id -> child process
+const send = (ch, payload) => win && !win.isDestroyed() && win.webContents.send(ch, payload);
+
+// Сборки
+const instDir = id => path.join(INSTANCES, id);
+const gameDir = id => path.join(instDir(id), 'minecraft');
+const instFile = id => path.join(instDir(id), 'instance.json');
+const loadInst = id => readJSON(instFile(id), null);
+const saveInst = inst => writeJSON(instFile(inst.id), inst);
+
+function listInstances() {
+  return fs.readdirSync(INSTANCES)
+    .map(id => loadInst(id)).filter(Boolean)
+    .map(i => ({ ...i, running: running.has(i.id) }))
+    .sort((a, b) => (b.lastPlayed || b.created || 0) - (a.lastPlayed || a.created || 0));
+}
+
+function makeId(name) {
+  const base = (name || 'instance').toLowerCase().replace(/[^a-z0-9а-яёіїє_-]+/gi, '-').replace(/^-|-$/g, '') || 'instance';
+  let id = base, n = 2;
+  while (fs.existsSync(instDir(id))) id = `${base}-${n++}`;
+  return id;
+}
+
+function copyIcon(id, src) {
+  const dest = path.join(instDir(id), 'icon' + path.extname(src));
+  fs.mkdirSync(instDir(id), { recursive: true });
+  fs.copyFileSync(src, dest);
+  return 'file://' + dest.replace(/\\/g, '/') + '?' + Date.now();
+}
+
+function createInstance({ name, mcVersion, loader = 'vanilla', loaderVersion = null, icon = null, iconPath = null, group = '' }) {
+  const id = makeId(name);
+  for (const d of ['mods', 'resourcepacks', 'shaderpacks', 'saves', 'screenshots']) fs.mkdirSync(path.join(gameDir(id), d), { recursive: true });
+  if (iconPath) icon = copyIcon(id, iconPath);
+  const inst = { id, name: name || `Minecraft ${mcVersion}`, mcVersion, loader, loaderVersion, icon, group, created: Date.now(), playTime: 0, content: {} };
+  saveInst(inst);
+  return inst;
+}
+
+function zipIcon(file, entry) {
+  try { const AdmZip = require('adm-zip'); const e = new AdmZip(file).getEntry(entry); if (e && e.header.size < 600000) return { icon: 'data:image/png;base64,' + e.getData().toString('base64') }; } catch {}
+  return null;
+}
+function dirIcon(file) { return fs.existsSync(file) ? { icon: 'file://' + file.replace(/\\/g, '/') } : null; }
+
+// Версии и загрузчики
+let manifestCache;
+async function mcManifest() {
+  if (manifestCache) return manifestCache;
+  const cacheFile = path.join(DATA, 'cache', 'version_manifest_v2.json');
+  try {
+    manifestCache = await getJSON('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json');
+    writeJSON(cacheFile, manifestCache);
+  } catch (e) {
+    manifestCache = readJSON(cacheFile, null);
+    if (!manifestCache) throw e;
+  }
+  return manifestCache;
+}
+
+async function vanillaJson(mcVersion) {
+  const cacheFile = path.join(DATA, 'cache', 'json', `${mcVersion}.json`);
+  const cached = readJSON(cacheFile, null);
+  if (cached) return cached;
+  const m = await mcManifest();
+  const v = m.versions.find(x => x.id === mcVersion);
+  if (!v) throw new Error('Версия не найдена: ' + mcVersion);
+  const json = await getJSON(v.url);
+  writeJSON(cacheFile, json);
+  return json;
+}
+
+const LOADER_META = {
+  fabric: { list: mc => `https://meta.fabricmc.net/v2/versions/loader/${mc}`, profile: (mc, l) => `https://meta.fabricmc.net/v2/versions/loader/${mc}/${l}/profile/json` },
+  quilt: { list: mc => `https://meta.quiltmc.org/v3/versions/loader/${mc}`, profile: (mc, l) => `https://meta.quiltmc.org/v3/versions/loader/${mc}/${l}/profile/json` },
+};
+
+async function loaderVersions(loader, mc) {
+  const meta = LOADER_META[loader];
+  if (!meta) return [];
+  const list = await getJSON(meta.list(mc));
+  return list.map(x => ({ version: x.loader.version, stable: x.loader.stable !== false && !/beta|pre/i.test(x.loader.version) }));
+}
+
+// Возвращает id кастомной версии (для MCLC version.custom) или null для ванили
+async function ensureLoader(inst) {
+  if (inst.loader === 'vanilla') return null;
+  const meta = LOADER_META[inst.loader];
+  if (!meta) throw new Error('Загрузчик не поддерживается: ' + inst.loader);
+  if (!inst.loaderVersion) {
+    const vs = await loaderVersions(inst.loader, inst.mcVersion);
+    if (!vs.length) throw new Error(`${inst.loader} не поддерживает Minecraft ${inst.mcVersion}`);
+    inst.loaderVersion = (vs.find(v => v.stable) || vs[0]).version;
+    saveInst(inst);
+  }
+  const profile = await getJSON(meta.profile(inst.mcVersion, inst.loaderVersion));
+  const file = path.join(DATA, 'versions', profile.id, `${profile.id}.json`);
+  if (!fs.existsSync(file)) writeJSON(file, profile);
+  return profile.id;
+}
+
+// Запуск
+async function launch(id) {
+  if (running.has(id)) throw new Error('Сборка уже запущена');
+  const inst = loadInst(id);
+  const s = getSettings();
+  const ev = (kind, data) => send('launch:event', { id, kind, data });
+  ev('status', 'Подготовка…');
+
+  const vjson = await vanillaJson(inst.mcVersion);
+  let javaPath = (inst.javaPath || s.javaPath || '').trim();
+  if (!javaPath) {
+    javaPath = await ensureJava(DATA, vjson.javaVersion?.component, p => ev('progress', p));
+  }
+  const custom = await ensureLoader(inst);
+
+  const client = new Client();
+  const opts = {
+    authorization: Authenticator.getAuth((s.username || 'Player').trim()),
+    root: DATA,
+    javaPath,
+    version: { number: inst.mcVersion, type: vjson.type || 'release', ...(custom ? { custom } : {}) },
+    memory: { max: `${inst.ramMax || s.ramMax}M`, min: `${inst.ramMin || s.ramMin}M` },
+    window: { width: s.width, height: s.height },
+    customArgs: (inst.jvmArgs || s.jvmArgs || '').split(/\s+/).filter(Boolean),
+    overrides: { gameDirectory: gameDir(id), maxSockets: 8, detached: false },
+  };
+
+  client.on('progress', p => ev('progress', { task: translateTask(p.type), current: p.task, total: p.total }));
+  client.on('debug', d => ev('log', String(d)));
+  client.on('data', d => ev('log', String(d)));
+
+  ev('status', 'Загрузка файлов игры…');
+  const started = Date.now();
+  const proc = await client.launch(opts);
+  if (!proc) throw new Error('Не удалось запустить игру, подробности в консоли.');
+  running.set(id, proc);
+  ev('started', null);
+  if (s.closeOnLaunch) win?.minimize();
+
+  proc.on('close', code => {
+    running.delete(id);
+    const cur = loadInst(id);
+    if (cur) { cur.playTime = (cur.playTime || 0) + (Date.now() - started); cur.lastPlayed = Date.now(); saveInst(cur); }
+    ev('closed', code);
+    if (s.closeOnLaunch) win?.restore();
+  });
+}
+
+function translateTask(t) {
+  return ({ assets: 'Ресурсы', 'assets-copy': 'Копирование ресурсов', natives: 'Нативные библиотеки', classes: 'Библиотеки', 'classes-custom': 'Библиотеки загрузчика', 'classes-maven-custom': 'Библиотеки загрузчика' })[t] || t;
+}
+
+// IPC
+const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => {
+  try { return { ok: true, data: await fn(...a) }; }
+  catch (err) { return { ok: false, error: err.message || String(err) }; }
+});
+
+h('settings:get', () => getSettings());
+h('settings:set', patch => { const s = { ...getSettings(), ...patch }; writeJSON(SETTINGS_FILE, s); return s; });
+
+h('mc:versions', async () => (await mcManifest()).versions.map(v => ({ id: v.id, type: v.type, date: v.releaseTime })));
+h('mc:loaderVersions', (loader, mc) => loaderVersions(loader, mc));
+
+h('inst:list', () => listInstances());
+h('inst:create', opts => createInstance(opts));
+h('inst:update', (id, patch) => { const i = { ...loadInst(id), ...patch, id }; saveInst(i); return i; });
+h('inst:delete', id => { if (running.has(id)) throw new Error('Сначала закрой игру'); fs.rmSync(instDir(id), { recursive: true, force: true }); return true; });
+h('inst:copy', id => {
+  const src = loadInst(id);
+  const copy = createInstance({ ...src, name: src.name + ' (копия)' });
+  fs.cpSync(gameDir(id), gameDir(copy.id), { recursive: true });
+  const full = { ...src, id: copy.id, name: copy.name, created: Date.now(), playTime: 0, lastPlayed: null };
+  saveInst(full); return full;
+});
+h('inst:open', (id, sub = '') => { const p = path.join(gameDir(id), sub); fs.mkdirSync(p, { recursive: true }); return shell.openPath(p); });
+h('inst:launch', id => launch(id));
+h('inst:kill', id => { running.get(id)?.kill(); return true; });
+
+h('inst:files', (id, folder) => {
+  const dir = path.join(gameDir(id), folder);
+  if (!fs.existsSync(dir)) return [];
+  const inst = loadInst(id);
+  const byFile = {};
+  for (const [pid, c] of Object.entries(inst.content || {})) byFile[c.file] = { projectId: pid, ...c };
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter(d => !d.name.startsWith('.') && !d.name.endsWith('.part'))
+    .map(d => {
+      const full = path.join(dir, d.name);
+      const st = fs.statSync(full);
+      const base = d.name.replace(/\.disabled$/, '');
+      const mr = byFile[base] || null;
+      let info = null;
+      if (folder === 'mods' && /\.jar$/.test(base)) info = content.readJarMeta(full, st.mtimeMs);
+      else if (folder === 'resourcepacks' && /\.zip$/.test(base)) info = zipIcon(full, 'pack.png');
+      else if (folder === 'saves' && d.isDirectory()) info = dirIcon(path.join(full, 'icon.png'));
+      else if (folder === 'screenshots' && /\.png$/.test(base) && st.size < 8e6) info = { icon: 'file://' + full.replace(/\\/g, '/') };
+      return {
+        name: d.name, dir: d.isDirectory(), size: st.size, mtime: st.mtimeMs, enabled: !d.name.endsWith('.disabled'),
+        title: mr?.title || info?.name || null, version: mr?.version || info?.version || null,
+        icon: mr?.icon || info?.icon || null, fromModrinth: !!mr,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+});
+h('inst:toggleFile', (id, folder, name) => {
+  const dir = path.join(gameDir(id), folder);
+  const to = name.endsWith('.disabled') ? name.slice(0, -9) : name + '.disabled';
+  fs.renameSync(path.join(dir, name), path.join(dir, to)); return to;
+});
+h('inst:removeFile', (id, folder, name) => {
+  fs.rmSync(path.join(gameDir(id), folder, name), { recursive: true, force: true });
+  const inst = loadInst(id);
+  const base = name.replace(/\.disabled$/, '');
+  for (const [pid, c] of Object.entries(inst.content || {})) if (c.file === base) delete inst.content[pid];
+  saveInst(inst); return true;
+});
+h('inst:addLocal', async (id, folder) => {
+  const filters = folder === 'saves' ? [{ name: 'Мир (zip)', extensions: ['zip'] }] : folder === 'mods' ? [{ name: 'Моды', extensions: ['jar'] }] : [{ name: 'Архивы', extensions: ['zip'] }];
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters });
+  if (r.canceled) return [];
+  const out = [];
+  for (const f of r.filePaths) {
+    if (folder === 'saves') out.push(...content.extractWorld(f, path.join(gameDir(id), 'saves'), path.basename(f, '.zip')));
+    else { fs.copyFileSync(f, path.join(gameDir(id), folder, path.basename(f))); out.push(path.basename(f)); }
+  }
+  return out;
+});
+h('inst:pickIcon', async id => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Картинки', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }] });
+  if (r.canceled) return null;
+  const inst = loadInst(id); inst.icon = copyIcon(id, r.filePaths[0]); saveInst(inst);
+  return inst.icon;
+});
+
+// Каталог
+h('mr:search', params => content.search(params));
+h('mr:random', count => content.randomProjects(count));
+h('mr:project', id => content.project(id));
+h('mr:versions', (id, filter) => content.versions(id, filter));
+h('mr:install', async (instId, projectId, type, versionId) => {
+  const inst = loadInst(instId);
+  const added = await content.installProject(inst, gameDir(instId), projectId, type, m => send('launch:event', { id: instId, kind: 'log', data: m }), versionId);
+  saveInst(inst);
+  return added;
+});
+h('pack:install', async (source, meta = {}) => {
+  const id = makeId(meta.name || 'modpack');
+  const gd = gameDir(id);
+  fs.mkdirSync(gd, { recursive: true });
+  try {
+    const r = await content.installPack(source, gd, TMP, cfKey(), p => send('pack:progress', p));
+    if (!r.mcVersion) throw new Error('В модпаке не указана версия Minecraft');
+    for (const d of ['mods', 'resourcepacks', 'shaderpacks', 'saves', 'screenshots']) fs.mkdirSync(path.join(gd, d), { recursive: true });
+    let icon = meta.icon || null;
+    if (meta.iconPath) icon = copyIcon(id, meta.iconPath);
+    const inst = { id, name: meta.name || r.name || 'Модпак', mcVersion: r.mcVersion, loader: r.loader, loaderVersion: r.loaderVersion, icon, group: meta.group || '', created: Date.now(), playTime: 0, content: {}, pack: { source: source.kind, version: r.packVersion || null } };
+    saveInst(inst);
+    return { inst, blocked: r.blocked };
+  } catch (e) { fs.rmSync(instDir(id), { recursive: true, force: true }); throw e; }
+});
+h('cf:search', params => content.cfSearch(cfKey(), params));
+h('cf:desc', id => content.cfDescription(cfKey(), id));
+h('cf:installMap', async (instId, map) => {
+  const file = (map.files || []).find(f => f.downloadUrl);
+  if (!file) throw new Error('Эту карту можно скачать только с сайта CurseForge.');
+  const zipPath = await download(file.downloadUrl, path.join(TMP, `map-${map.id}.zip`));
+  try { return content.extractWorld(zipPath, path.join(gameDir(instId), 'saves'), map.title); }
+  finally { fs.rmSync(zipPath, { force: true }); }
+});
+h('dialog:pick', async kind => {
+  const filters = kind === 'image' ? [{ name: 'Картинки', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }] : [{ name: 'Модпак (.mrpack, .zip)', extensions: ['mrpack', 'zip'] }];
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters });
+  if (r.canceled) return null;
+  const p = r.filePaths[0];
+  return { path: p, url: 'file://' + p.replace(/\\/g, '/') };
+});
+h('open:url', url => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
+h('open:root', () => shell.openPath(ROOT));
+
+// Обновления через GitHub Releases.
+// Обычно качается только app.asar (несколько МБ) и подхватывается при перезапуске;
+// установщик целиком нужен, только если сменилась версия Electron.
+const UPDATE_REPO = 'ilia2013/OneLauncher';
+const APP_VERSION = (global.__OL && global.__OL.version) || app.getVersion();
+const UPD_DIR = (global.__OL && global.__OL.updatesDir) || path.join(ROOT, 'updates');
+const ofs = require('original-fs');
+const newer = (a, b) => { const p = v => String(v).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0); const x = p(a), y = p(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+let updateState = { status: 'idle' };
+
+async function fetchToFile(url, dest, label, sha256) {
+  const res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'OneLauncher' } });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const total = +res.headers.get('content-length') || 0;
+  const hash = crypto.createHash('sha256');
+  ofs.mkdirSync(path.dirname(dest), { recursive: true });
+  const tmp = dest + '.part';
+  const out = ofs.createWriteStream(tmp);
+  let got = 0, last = 0;
+  for await (const chunk of res.body) {
+    out.write(chunk); hash.update(chunk); got += chunk.length;
+    if (Date.now() - last > 200) { last = Date.now(); send('update:progress', { label, got, total }); }
+  }
+  await new Promise(r => out.end(r));
+  if (sha256 && hash.digest('hex') !== sha256) { ofs.rmSync(tmp, { force: true }); throw new Error('Файл обновления повреждён, попробую позже'); }
+  ofs.renameSync(tmp, dest);
+}
+
+async function checkForUpdates(manual = false) {
+  if (!app.isPackaged) { if (manual) send('update:state', { status: 'dev' }); return { status: 'dev' }; }
+  if (['checking', 'downloading', 'ready'].includes(updateState.status)) return updateState;
+  try {
+    updateState = { status: 'checking' };
+    if (manual) send('update:state', updateState);
+    const rel = await getJSON(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, { Accept: 'application/vnd.github+json' });
+    const ver = rel.tag_name.replace(/^v/, '');
+    if (!newer(ver, APP_VERSION)) { updateState = { status: 'latest', version: APP_VERSION }; if (manual) send('update:state', updateState); return updateState; }
+    const asset = name => (rel.assets || []).find(a => a.name === name);
+    const notes = rel.body || '';
+    const meta = asset('update.json') ? await getJSON(asset('update.json').browser_download_url) : null;
+
+    if (meta && meta.electron === process.versions.electron && asset(meta.asar)) {
+      updateState = { status: 'downloading', version: ver, notes };
+      send('update:state', updateState);
+      const file = `app-${ver}.asar`;
+      await fetchToFile(asset(meta.asar).browser_download_url, path.join(UPD_DIR, file), 'Обновление', meta.sha256);
+      ofs.writeFileSync(path.join(UPD_DIR, 'current.json'), JSON.stringify({ version: ver, file, electron: meta.electron }));
+      updateState = { status: 'ready', kind: 'asar', version: ver, notes };
+    } else {
+      const setup = (rel.assets || []).find(a => /setup.*\.exe$/i.test(a.name));
+      if (!setup || process.platform !== 'win32') { updateState = { status: 'latest', version: APP_VERSION }; return updateState; }
+      updateState = { status: 'downloading', version: ver, notes };
+      send('update:state', updateState);
+      const file = path.join(TMP, `OneLauncher-Setup-${ver}.exe`);
+      await fetchToFile(setup.browser_download_url, file, 'Обновление');
+      updateState = { status: 'ready', kind: 'installer', version: ver, file, notes };
+    }
+    send('update:state', updateState);
+  } catch (e) {
+    updateState = { status: 'error', error: e.message };
+    if (manual) send('update:state', updateState);
+  }
+  return updateState;
+}
+
+function applyUpdate() {
+  if (updateState.status !== 'ready') return false;
+  if (running.size) return false;
+  if (updateState.kind === 'asar') { app.relaunch(); app.exit(0); return true; }
+  updateState.status = 'installing';
+  require('child_process').spawn(updateState.file, ['/S', '--updated'], { detached: true, stdio: 'ignore' }).unref();
+  setTimeout(() => app.quit(), 300);
+  return true;
+}
+
+function cleanOldUpdates() {
+  try {
+    const cur = JSON.parse(ofs.readFileSync(path.join(UPD_DIR, 'current.json'), 'utf8')).file;
+    for (const f of ofs.readdirSync(UPD_DIR)) if (/^app-.*\.asar(\.part)?$/.test(f) && f !== cur) ofs.rmSync(path.join(UPD_DIR, f), { force: true });
+  } catch { /* нет обновлений */ }
+}
+
+h('update:check', () => checkForUpdates(true));
+h('update:install', () => applyUpdate());
+h('update:state', () => ({ ...updateState, current: APP_VERSION }));
+app.on('before-quit', () => {
+  if (updateState.status === 'ready' && updateState.kind === 'installer' && !running.size) {
+    updateState.status = 'installing';
+    require('child_process').spawn(updateState.file, ['/S', '--updated'], { detached: true, stdio: 'ignore' }).unref();
+  }
+});
+
+// Окно
+function createWindow() {
+  Menu.setApplicationMenu(null);
+  win = new BrowserWindow({
+    width: 1240, height: 780, minWidth: 960, minHeight: 600,
+    backgroundColor: '#111922', title: 'OneLauncher',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#0d141b', symbolColor: '#c9d4de', height: 48 },
+    icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  win.webContents.once('did-finish-load', () => {
+    try { ofs.rmSync(path.join(UPD_DIR, 'starting.lock'), { force: true }); } catch {}
+    cleanOldUpdates();
+  });
+  // F12 / Ctrl+Shift+I
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i'))) win.webContents.toggleDevTools();
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+}
+
+const IMG_CACHE = path.join(ROOT, 'cache', 'images');
+const IMG_HOSTS = /^https:\/\/([a-z0-9-]+\.)*(modrinth\.com|forgecdn\.net|curseforge\.com|githubusercontent\.com|github\.com|imgur\.com|gitlab\.com|discordapp\.(com|net)|shields\.io|bisecthosting\.com|[a-z0-9.-]+)\//i;
+async function handleImage(req) {
+  const u = new URL(req.url).searchParams.get('u') || '';
+  if (!/^https:\/\//.test(u) || !IMG_HOSTS.test(u)) return new Response('bad url', { status: 400 });
+  const key = crypto.createHash('sha1').update(u).digest('hex');
+  const file = path.join(IMG_CACHE, key);
+  const metaFile = file + '.type';
+  try {
+    if (fs.existsSync(file)) return new Response(fs.readFileSync(file), { headers: { 'Content-Type': fs.existsSync(metaFile) ? fs.readFileSync(metaFile, 'utf8') : 'image/png', 'Cache-Control': 'max-age=604800' } });
+    const res = await net.fetch(u, { headers: { 'User-Agent': 'Onelove/OneLauncher/1.0.0' } });
+    if (!res.ok) return new Response('', { status: res.status });
+    const type = res.headers.get('content-type') || 'image/png';
+    if (!/^image\//.test(type)) return new Response('', { status: 415 });
+    const buf = Buffer.from(await res.arrayBuffer());
+    fs.mkdirSync(IMG_CACHE, { recursive: true });
+    fs.writeFileSync(file, buf); fs.writeFileSync(metaFile, type);
+    return new Response(buf, { headers: { 'Content-Type': type } });
+  } catch (e) { return new Response(String(e.message), { status: 502 }); }
+}
+
+app.whenReady().then(() => {
+  protocol.handle('olimg', handleImage);
+  createWindow();
+  setTimeout(() => checkForUpdates(), 4000);
+  setInterval(() => checkForUpdates(), 3 * 60 * 60 * 1000);
+});
+app.on('window-all-closed', () => app.quit());

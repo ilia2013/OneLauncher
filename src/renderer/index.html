@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' olimg: https: data: file:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>OneLauncher</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="toolbar">
+    <div class="brand"><img src="logo.png" alt="" /><span>One<b>Launcher</b></span></div>
+    <button class="tool add" id="btnAdd"><i class="ic ic-plus"></i>Сборка</button>
+    <button class="tool icon-only" id="btnFolder" title="Папка лаунчера"><i class="ic ic-folder"></i></button>
+    <button class="tool icon-only" id="btnSettings" title="Настройки"><i class="ic ic-gear"></i></button>
+    <div class="tsep"></div>
+    <nav id="tabs" style="display:flex;gap:2px">
+      <button class="tool active" data-tab="instances"><i class="ic ic-grid"></i>Сборки</button>
+      <button class="tool" data-tab="mod"><i class="ic ic-puzzle"></i>Моды</button>
+      <button class="tool" data-tab="modpack"><i class="ic ic-box"></i>Модпаки</button>
+      <button class="tool" data-tab="maps"><i class="ic ic-map"></i>Карты</button>
+      <button class="tool" data-tab="resourcepack"><i class="ic ic-brush"></i>Ресурспаки</button>
+      <button class="tool" data-tab="shader"><i class="ic ic-sun"></i>Шейдеры</button>
+    </nav>
+    <div class="spacer"></div>
+    <span id="accName" hidden></span><img id="accHead" hidden alt="" />
+  </header>
+
+  <main id="views">
+    <section class="view active" id="view-instances">
+      <div class="inst-layout">
+        <div class="inst-main">
+          <div class="inst-filter"><input id="instFilter" class="search" placeholder="Поиск сборок…" /></div>
+          <div id="instGroups"></div>
+        </div>
+        <aside class="inst-side" id="instSide"></aside>
+        <div class="quickbar">
+          <label class="qb-nick" title="Ник в игре"><img id="qbHead" alt="" /><input type="text" id="qbNick" maxlength="16" placeholder="Твой ник" spellcheck="false" /></label>
+          <span class="qb-label">Версия</span>
+          <select id="qbVersion" class="qb-ver"><option>Загрузка…</option></select>
+          <select id="qbLoader"><option value="vanilla">Без модов</option><option value="fabric">Fabric (моды)</option><option value="quilt">Quilt (моды)</option></select>
+          <label class="chk qb-label"><input type="checkbox" id="qbSnap" /> снапшоты</label>
+          <button class="qb-play" id="qbPlay"><i class="ic ic-play"></i>ИГРАТЬ</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-catalog">
+      <div class="marquee-wrap" id="marquee">
+        <div class="marquee-title"><span>Случайные проекты с Modrinth</span><button class="link" id="marqueeRefresh">обновить</button></div>
+        <div class="marquee-row" data-dir="left"><div class="marquee-track"></div></div>
+        <div class="marquee-row" data-dir="right"><div class="marquee-track"></div></div>
+      </div>
+      <div id="catalogPage" class="page"></div>
+    </section>
+
+    <section class="view" id="view-maps">
+      <div id="mapsPage" class="page"></div>
+    </section>
+  </main>
+
+  <footer class="status">
+    <div id="statusText">Сборка не выбрана</div>
+    <div class="progress" id="progress"><div class="bar"></div><span></span></div>
+    <div id="totalTime"></div>
+  </footer>
+
+  <div id="modalRoot"></div>
+  <div id="toasts"></div>
+  <script src="icons.js"></script>
+  <script src="browser.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

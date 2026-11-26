@@ -1,0 +1,73 @@
+// Сетевые утилиты: JSON-запросы и скачивание файлов с проверкой sha1
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { Readable } = require('stream');
+const { pipeline } = require('stream/promises');
+
+const UA = 'Onelove/OneLauncher/1.0.0 (desktop launcher)';
+
+async function getJSON(url, headers = {}) {
+  const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json', ...headers } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+  return res.json();
+}
+
+function sha1File(file) {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha1');
+    fs.createReadStream(file).on('error', reject).on('data', d => h.update(d)).on('end', () => resolve(h.digest('hex')));
+  });
+}
+
+async function download(url, dest, { sha1, headers = {}, retries = 3 } = {}) {
+  if (sha1 && fs.existsSync(dest)) {
+    try { if ((await sha1File(dest)) === sha1) return dest; } catch { /* перекачаем */ }
+  }
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  let lastErr;
+  for (let i = 0; i < retries; i++) {
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, redirect: 'follow' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+      const tmp = dest + '.part';
+      await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(tmp));
+      if (sha1 && (await sha1File(tmp)) !== sha1) throw new Error('Неверная контрольная сумма: ' + path.basename(dest));
+      fs.renameSync(tmp, dest);
+      return dest;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+
+// Выполняет задачи параллельно с ограничением
+async function pool(items, limit, worker, onEach) {
+  let i = 0, done = 0;
+  const run = async () => {
+    while (i < items.length) {
+      const idx = i++;
+      await worker(items[idx], idx);
+      done++;
+      onEach && onEach(done, items.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+}
+
+// Защита от путей вида ../../ в архивах и манифестах
+function safeJoin(base, rel) {
+  const target = path.resolve(base, rel);
+  if (target !== path.resolve(base) && !target.startsWith(path.resolve(base) + path.sep)) {
+    throw new Error('Небезопасный путь в архиве: ' + rel);
+  }
+  return target;
+}
+
+module.exports = { UA, getJSON, download, pool, safeJoin, sha1File };
+
+async function postJSON(url, body, headers = {}) {
+  const res = await fetch(url, { method: 'POST', headers: { 'User-Agent': UA, 'Content-Type': 'application/json', Accept: 'application/json', ...headers }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+  return res.json();
+}
+module.exports.postJSON = postJSON;

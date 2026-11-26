@@ -1,0 +1,242 @@
+// Modrinth (моды, модпаки, ресурспаки, шейдеры) и CurseForge (модпаки, карты)
+const fs = require('fs');
+const path = require('path');
+const AdmZip = require('adm-zip');
+const { getJSON, postJSON, download, pool, safeJoin } = require('./net');
+
+const MR = 'https://api.modrinth.com/v2';
+const CF = 'https://api.curseforge.com/v1';
+const FOLDER = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpacks' };
+const CF_CLASS_FOLDER = { 6: 'mods', 12: 'resourcepacks', 6552: 'shaderpacks' };
+
+// ================= Modrinth =================
+async function search({ query = '', type = 'mod', loader, gameVersion, sort = 'relevance', offset = 0, limit = 30 }) {
+  const facets = [[`project_type:${type}`]];
+  if (loader && type === 'mod') facets.push([`categories:${loader}`]);
+  if (gameVersion) facets.push([`versions:${gameVersion}`]);
+  const q = new URLSearchParams({ query, index: sort, offset, limit, facets: JSON.stringify(facets) });
+  return getJSON(`${MR}/search?${q}`);
+}
+
+async function randomProjects(count = 60) {
+  const list = await getJSON(`${MR}/projects_random?count=${count}`);
+  return list.filter(p => p.icon_url).map(p => ({
+    id: p.id, slug: p.slug, title: p.title, description: p.description,
+    icon_url: p.icon_url, downloads: p.downloads, project_type: p.project_type,
+  }));
+}
+
+const project = id => getJSON(`${MR}/project/${id}`);
+
+async function versions(id, { loader, gameVersion } = {}) {
+  const q = new URLSearchParams();
+  if (loader) q.set('loaders', JSON.stringify([loader]));
+  if (gameVersion) q.set('game_versions', JSON.stringify([gameVersion]));
+  return getJSON(`${MR}/project/${id}/version?${q}`);
+}
+
+/** Ставит мод/ресурспак/шейдер в сборку вместе с обязательными зависимостями. */
+async function installProject(inst, gameDir, projectId, type, log = () => {}, firstVersionId = null) {
+  const installed = inst.content || (inst.content = {});
+  const queue = [{ projectId, type, versionId: firstVersionId }];
+  const seen = new Set();
+  const added = [];
+  while (queue.length) {
+    const { projectId: pid, type: t, versionId } = queue.shift();
+    if (seen.has(pid) || (pid !== projectId && installed[pid])) continue;
+    seen.add(pid);
+
+    let ver;
+    if (versionId) ver = await getJSON(`${MR}/version/${versionId}`);
+    else {
+      const loader = t === 'mod' ? (inst.loader === 'vanilla' ? null : inst.loader) : null;
+      const list = await versions(pid, { loader, gameVersion: inst.mcVersion });
+      ver = list.find(v => v.version_type === 'release') || list[0];
+    }
+    if (!ver) throw new Error(`Нет версии для Minecraft ${inst.mcVersion}${inst.loader !== 'vanilla' ? ' / ' + inst.loader : ''}`);
+    let proj = {};
+    try { proj = await project(pid); } catch { /* иконка не обязательна */ }
+
+    const file = ver.files.find(f => f.primary) || ver.files[0];
+    const dir = path.join(gameDir, FOLDER[t] || 'mods');
+    if (installed[pid]?.file) { try { fs.rmSync(path.join(dir, installed[pid].file), { force: true }); } catch {} }
+    log(`Скачиваю ${file.filename}`);
+    await download(file.url, safeJoin(dir, file.filename), { sha1: file.hashes?.sha1 });
+    installed[pid] = { file: file.filename, type: t, version: ver.version_number, versionId: ver.id, title: proj.title || null, icon: proj.icon_url || null };
+    added.push(proj.title || file.filename);
+
+    for (const dep of ver.dependencies || []) {
+      if (dep.dependency_type !== 'required') continue;
+      if (dep.project_id) queue.push({ projectId: dep.project_id, type: 'mod', versionId: dep.version_id });
+      else if (dep.version_id) {
+        const v = await getJSON(`${MR}/version/${dep.version_id}`);
+        queue.push({ projectId: v.project_id, type: 'mod', versionId: dep.version_id });
+      }
+    }
+  }
+  return added;
+}
+
+// ================= Модпаки =================
+function extractOverrides(zip, gameDir, prefixes) {
+  for (const entry of zip.getEntries()) {
+    for (const prefix of prefixes) {
+      if (!entry.entryName.startsWith(prefix) || entry.isDirectory) continue;
+      const dest = safeJoin(gameDir, entry.entryName.slice(prefix.length));
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, entry.getData());
+    }
+  }
+}
+
+async function unpackMrpack(zip, gameDir, progress) {
+  const index = JSON.parse(zip.readAsText('modrinth.index.json'));
+  const deps = index.dependencies || {};
+  let loader = 'vanilla', loaderVersion = null;
+  if (deps['fabric-loader']) { loader = 'fabric'; loaderVersion = deps['fabric-loader']; }
+  else if (deps['quilt-loader']) { loader = 'quilt'; loaderVersion = deps['quilt-loader']; }
+  else if (deps.forge || deps.neoforge) throw new Error('Модпаки на Forge/NeoForge пока не поддерживаются, нужен модпак на Fabric или Quilt.');
+
+  const files = (index.files || []).filter(f => !f.env || f.env.client !== 'unsupported');
+  await pool(files, 6, f => download(f.downloads[0], safeJoin(gameDir, f.path), { sha1: f.hashes?.sha1 }),
+    (d, t) => progress({ task: 'Скачиваю файлы модпака', current: d, total: t }));
+  extractOverrides(zip, gameDir, ['overrides/', 'client-overrides/']);
+  return { mcVersion: deps.minecraft, loader, loaderVersion, name: index.name, packVersion: index.versionId, blocked: [] };
+}
+
+async function unpackCurseforge(zip, gameDir, apiKey, progress) {
+  if (!apiKey) throw new Error('Для модпаков CurseForge нужен API-ключ (Настройки → Ключ CurseForge API).');
+  const man = JSON.parse(zip.readAsText('manifest.json'));
+  const ml = (man.minecraft.modLoaders || []).find(l => l.primary) || man.minecraft.modLoaders?.[0];
+  let loader = 'vanilla', loaderVersion = null;
+  if (ml) {
+    const [kind, ...rest] = ml.id.split('-');
+    if (kind === 'fabric' || kind === 'quilt') { loader = kind; loaderVersion = rest.join('-'); }
+    else throw new Error('Модпаки на Forge/NeoForge пока не поддерживаются, нужен модпак на Fabric или Quilt.');
+  }
+  const ids = (man.files || []).filter(f => f.required !== false);
+  const H = { 'x-api-key': apiKey };
+  const filesInfo = ids.length ? (await postJSON(`${CF}/mods/files`, { fileIds: ids.map(f => f.fileID) }, H)).data : [];
+  const modsInfo = ids.length ? (await postJSON(`${CF}/mods`, { modIds: [...new Set(ids.map(f => f.projectID))] }, H)).data : [];
+  const classOf = Object.fromEntries(modsInfo.map(m => [m.id, m.classId]));
+  const nameOf = Object.fromEntries(modsInfo.map(m => [m.id, { name: m.name, url: m.links?.websiteUrl }]));
+
+  const blocked = [];
+  const ok = filesInfo.filter(f => {
+    if (f.downloadUrl) return true;
+    blocked.push({ name: nameOf[f.modId]?.name || f.fileName, file: f.fileName, url: nameOf[f.modId]?.url ? `${nameOf[f.modId].url}/files/${f.id}` : null });
+    return false;
+  });
+  await pool(ok, 6, f => {
+    const folder = CF_CLASS_FOLDER[classOf[f.modId]] || 'mods';
+    const sha1 = f.hashes?.find(h => h.algo === 1)?.value;
+    return download(f.downloadUrl, safeJoin(path.join(gameDir, folder), f.fileName), { sha1 });
+  }, (d, t) => progress({ task: 'Скачиваю файлы модпака', current: d, total: t }));
+  extractOverrides(zip, gameDir, [(man.overrides || 'overrides') + '/']);
+  return { mcVersion: man.minecraft.version, loader, loaderVersion, name: man.name, packVersion: man.version, blocked };
+}
+
+/**
+ * Разворачивает модпак в папку игры. source:
+ *   { kind: 'modrinth', versionId } | { kind: 'curseforge', modId, fileId } | { kind: 'file', path }
+ */
+async function installPack(source, gameDir, tmpDir, apiKey, progress = () => {}) {
+  let packPath, temp = false;
+  progress({ task: 'Скачиваю модпак', current: 0, total: 1 });
+  if (source.kind === 'modrinth') {
+    const ver = await getJSON(`${MR}/version/${source.versionId}`);
+    const file = ver.files.find(f => f.primary) || ver.files[0];
+    packPath = await download(file.url, path.join(tmpDir, file.filename), { sha1: file.hashes?.sha1 }); temp = true;
+  } else if (source.kind === 'curseforge') {
+    const f = (await getJSON(`${CF}/mods/${source.modId}/files/${source.fileId}`, { 'x-api-key': apiKey })).data;
+    if (!f.downloadUrl) throw new Error('Автор запретил скачивать этот модпак через лаунчеры. Скачай .zip на сайте CurseForge и выбери «Импорт из файла».');
+    packPath = await download(f.downloadUrl, path.join(tmpDir, f.fileName)); temp = true;
+  } else packPath = source.path;
+
+  try {
+    const zip = new AdmZip(packPath);
+    if (zip.getEntry('modrinth.index.json')) return await unpackMrpack(zip, gameDir, progress);
+    if (zip.getEntry('manifest.json')) return await unpackCurseforge(zip, gameDir, apiKey, progress);
+    throw new Error('Это не модпак: в архиве нет modrinth.index.json или manifest.json.');
+  } finally { if (temp) fs.rmSync(packPath, { force: true }); }
+}
+
+// ================= CurseForge: поиск =================
+async function cfSearch(apiKey, { classId, query = '', gameVersion = '', sort = 2 }) {
+  if (!apiKey) throw new Error('NO_KEY');
+  const q = new URLSearchParams({ gameId: 432, classId, searchFilter: query, sortField: sort, sortOrder: 'desc', pageSize: 40 });
+  if (gameVersion) q.set('gameVersion', gameVersion);
+  const res = await getJSON(`${CF}/mods/search?${q}`, { 'x-api-key': apiKey });
+  return res.data.map(m => ({
+    id: m.id, title: m.name, description: m.summary, icon_url: m.logo?.thumbnailUrl,
+    downloads: m.downloadCount, author: m.authors?.[0]?.name, url: m.links?.websiteUrl,
+    screenshots: (m.screenshots || []).slice(0, 4).map(s => s.thumbnailUrl),
+    files: (m.latestFiles || []).map(f => ({ id: f.id, name: f.displayName, downloadUrl: f.downloadUrl, gameVersions: f.gameVersions })),
+  }));
+}
+const cfDescription = async (apiKey, id) => (await getJSON(`${CF}/mods/${id}/description`, { 'x-api-key': apiKey })).data;
+
+// Распаковывает zip-мир в saves; понимает и мир в корне архива, и во вложенной папке
+function extractWorld(zipPath, savesDir, fallbackName) {
+  const zip = new AdmZip(zipPath);
+  const levels = zip.getEntries().filter(e => /(^|\/)level\.dat$/.test(e.entryName));
+  if (!levels.length) throw new Error('Это не мир Minecraft: в архиве нет level.dat.');
+  const names = [];
+  for (const lv of levels) {
+    const prefix = lv.entryName.slice(0, -'level.dat'.length);
+    let name = prefix ? prefix.replace(/\/$/, '').split('/').pop() : fallbackName;
+    name = name.replace(/[<>:"/\\|?*]/g, '_') || 'World';
+    let target = path.join(savesDir, name), n = 2;
+    while (fs.existsSync(target)) target = path.join(savesDir, `${name} (${n++})`);
+    for (const e of zip.getEntries()) {
+      if (!e.entryName.startsWith(prefix) || e.isDirectory) continue;
+      const dest = safeJoin(target, e.entryName.slice(prefix.length));
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, e.getData());
+    }
+    names.push(path.basename(target));
+  }
+  return names;
+}
+
+// ================= Метаданные модов из .jar (имя, версия, иконка) =================
+const metaCache = new Map();
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+function readJarMeta(file, mtime) {
+  const key = file + ':' + mtime;
+  if (metaCache.has(key)) return metaCache.get(key);
+  let meta = null;
+  try {
+    const zip = new AdmZip(file);
+    let name, version, iconPath, desc;
+    const fab = zip.getEntry('fabric.mod.json');
+    const qlt = zip.getEntry('quilt.mod.json');
+    const toml = zip.getEntry('META-INF/mods.toml') || zip.getEntry('META-INF/neoforge.mods.toml');
+    if (fab) {
+      const j = JSON.parse(zip.readAsText(fab).replace(/^﻿/, '').replace(/[\u0000-\u001f]+/g, ' '));
+      name = j.name || j.id; version = j.version; desc = j.description;
+      iconPath = typeof j.icon === 'string' ? j.icon : j.icon && Object.values(j.icon).pop();
+    } else if (qlt) {
+      const j = JSON.parse(zip.readAsText(qlt)).quilt_loader || {};
+      name = j.metadata?.name || j.id; version = j.version; desc = j.metadata?.description;
+      iconPath = typeof j.metadata?.icon === 'string' ? j.metadata.icon : j.metadata?.icon && Object.values(j.metadata.icon).pop();
+    } else if (toml) {
+      const t = zip.readAsText(toml);
+      name = (t.match(/displayName\s*=\s*"([^"]+)"/) || [])[1];
+      version = (t.match(/^\s*version\s*=\s*"([^"]+)"/m) || [])[1];
+      iconPath = (t.match(/logoFile\s*=\s*"([^"]+)"/) || [])[1];
+    }
+    let icon = null;
+    if (iconPath) {
+      const e = zip.getEntry(iconPath.replace(/^\//, ''));
+      const ext = iconPath.split('.').pop().toLowerCase();
+      if (e && MIME[ext] && e.header.size < 600000) icon = `data:${MIME[ext]};base64,${e.getData().toString('base64')}`;
+    }
+    if (version && /\$\{/.test(version)) version = null;
+    meta = { name: name || null, version: version || null, icon, description: desc || null };
+  } catch { meta = null; }
+  metaCache.set(key, meta);
+  return meta;
+}
+
+module.exports = { search, randomProjects, project, versions, installProject, installPack, cfSearch, cfDescription, extractWorld, readJarMeta, FOLDER };

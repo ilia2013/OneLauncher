@@ -18,7 +18,7 @@ const TMP = path.join(ROOT, 'tmp');
 const SETTINGS_FILE = path.join(ROOT, 'settings.json');
 [ROOT, DATA, INSTANCES, TMP].forEach(d => fs.mkdirSync(d, { recursive: true }));
 
-const DEFAULTS = { username: 'Player', ramMin: 1024, ramMax: 4096, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, closeOnLaunch: false, accent: '#1bd96a' };
+const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, closeOnLaunch: false, accent: '#1bd96a' };
 const readJSON = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } };
 const writeJSON = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
 // ключ CurseForge по умолчанию (свой ключ из настроек важнее)
@@ -144,16 +144,18 @@ async function launch(id) {
   }
   const custom = await ensureLoader(inst);
 
+  const ramMax = inst.ramMax || s.ramMax || autoRam();
   const client = new Client();
   const opts = {
     authorization: Authenticator.getAuth((s.username || 'Player').trim()),
     root: DATA,
     javaPath,
     version: { number: inst.mcVersion, type: vjson.type || 'release', ...(custom ? { custom } : {}) },
-    memory: { max: `${inst.ramMax || s.ramMax}M`, min: `${inst.ramMin || s.ramMin}M` },
+    memory: { max: `${ramMax}M`, min: `${Math.min(ramMax, inst.ramMin || s.ramMin || 1024)}M` },
     window: { width: s.width, height: s.height },
-    customArgs: (inst.jvmArgs || s.jvmArgs || '').split(/\s+/).filter(Boolean),
-    overrides: { gameDirectory: gameDir(id), maxSockets: 8, detached: false },
+    customArgs: (inst.jvmArgs || s.jvmArgs || FAST_JVM).split(/\s+/).filter(Boolean),
+    // cwd = папка сборки: многие моды (FancyMenu и др.) пишут файлы по относительным путям
+    overrides: { gameDirectory: gameDir(id), cwd: gameDir(id), maxSockets: 32, detached: false },
   };
 
   client.on('progress', p => ev('progress', { task: translateTask(p.type), current: p.task, total: p.total }));
@@ -172,7 +174,9 @@ async function launch(id) {
     running.delete(id);
     const cur = loadInst(id);
     if (cur) { cur.playTime = (cur.playTime || 0) + (Date.now() - started); cur.lastPlayed = Date.now(); saveInst(cur); }
-    ev('closed', code);
+    let info = null;
+    if (code) { try { info = analyzeCrash(gameDir(id), started); } catch {} }
+    ev('closed', { code, reason: EXIT_CODES[code] || null, crash: info });
     if (s.closeOnLaunch) win?.restore();
   });
 }
@@ -181,6 +185,51 @@ function translateTask(t) {
   return ({ assets: 'Ресурсы', 'assets-copy': 'Копирование ресурсов', natives: 'Нативные библиотеки', classes: 'Библиотеки', 'classes-custom': 'Библиотеки загрузчика', 'classes-maven-custom': 'Библиотеки загрузчика' })[t] || t;
 }
 
+// Память по умолчанию: от объёма ОЗУ компьютера
+function autoRam() {
+  const gb = require('os').totalmem() / 1073741824;
+  return gb >= 31 ? 8192 : gb >= 15 ? 6144 : gb >= 7 ? 4096 : 2048;
+}
+// Проверенные флаги G1 для Minecraft: меньше фризов от сборщика мусора
+const FAST_JVM = '-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -XX:+ParallelRefProcEnabled -XX:+DisableExplicitGC -Dfile.encoding=UTF-8';
+
+const EXIT_CODES = {
+  3221225477: 'Java аварийно завершилась (ошибка доступа к памяти, 0xC0000005)',
+  3221226505: 'Java аварийно завершилась (0xC0000409)',
+  '-1073741819': 'Java аварийно завершилась (ошибка доступа к памяти, 0xC0000005)',
+  1: 'Игра завершилась с ошибкой',
+  '-805306369': 'Игра зависла и была закрыта',
+};
+
+// Разбираем отчёт о краше, чтобы показать понятную причину
+function analyzeCrash(gdir, since) {
+  const out = {};
+  const newest = (dir, re) => {
+    try {
+      return fs.readdirSync(dir).filter(f => re.test(f)).map(f => ({ f: path.join(dir, f), t: fs.statSync(path.join(dir, f)).mtimeMs }))
+        .filter(x => x.t >= since - 5000).sort((a, b) => b.t - a.t)[0]?.f || null;
+    } catch { return null; }
+  };
+  const report = newest(path.join(gdir, 'crash-reports'), /\.txt$/);
+  if (report) {
+    const t = fs.readFileSync(report, 'utf8');
+    out.file = report;
+    out.description = (t.match(/^Description: (.*)$/m) || [])[1];
+    const lines = t.split(/\r?\n/);
+    const di = lines.findIndex(l => l.startsWith('Description:'));
+    if (di >= 0) out.error = (lines.slice(di + 1).find(l => l.trim()) || '').trim();
+    const causes = lines.filter(l => l.startsWith('Caused by:'));
+    if (causes.length) out.cause = causes[causes.length - 1].replace('Caused by: ', '').trim();
+    out.mods = (t.match(/Suspected Mods?: (.*)$/m) || [])[1];
+  }
+  const hs = newest(gdir, /^hs_err_pid\d+\.log$/);
+  if (hs) {
+    const t = fs.readFileSync(hs, 'utf8');
+    out.file = out.file || hs;
+    out.frame = (t.match(/^# Problematic frame:\r?\n# (.*)$/m) || [])[1];
+  }
+  return Object.keys(out).length ? out : null;
+}
 // IPC
 const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => {
   try { return { ok: true, data: await fn(...a) }; }
@@ -308,6 +357,7 @@ h('dialog:pick', async kind => {
 });
 h('open:url', url => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
 h('open:root', () => shell.openPath(ROOT));
+h('open:file', f => { if (f && path.resolve(f).startsWith(INSTANCES)) shell.openPath(f); return true; });
 
 // Обновления лежат в репозитории на GitHub (папка release).
 // Обычно качается только app.asar (несколько МБ) и подхватывается при перезапуске;

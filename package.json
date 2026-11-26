@@ -1,13 +1,14 @@
 {
   "name": "onelauncher",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Лаунчер Minecraft",
   "main": "src/main/boot.js",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
-    "dist:linux": "electron-builder --linux"
+    "dist:linux": "electron-builder --linux",
+    "postinstall": "node scripts/patch-mclc.js"
   },
   "author": "Onelove",
   "license": "MIT",

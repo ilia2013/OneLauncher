@@ -40,7 +40,7 @@ async function ensureJava(root, component, onProgress = () => {}) {
   for (const [rel, f] of files) if (f.type === 'directory') fs.mkdirSync(path.join(dir, rel), { recursive: true });
 
   const toLoad = files.filter(([, f]) => f.type === 'file');
-  await pool(toLoad, 8, async ([rel, f]) => {
+  await pool(toLoad, 16, async ([rel, f]) => {
     const dest = path.join(dir, rel);
     await download(f.downloads.raw.url, dest, { sha1: f.downloads.raw.sha1 });
     if (f.executable && process.platform !== 'win32') fs.chmodSync(dest, 0o755);

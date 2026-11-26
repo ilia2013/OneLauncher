@@ -122,7 +122,7 @@
     function itemEl(h) {
       const d = document.createElement('div');
       d.className = 'pitem';
-      d.innerHTML = `<img src="${esc(iconSrc(h.icon_url, h.title))}" alt=""><div><div class="t">${esc(h.title)}</div><div class="d">${esc(h.description)}</div></div>`;
+      d.innerHTML = `<img src="${esc(iconSrc(h.icon_url, h.title))}" alt="" loading="lazy" decoding="async"><div><div class="t">${esc(h.title)}</div><div class="d">${esc(h.description)}</div></div>`;
       const img = d.querySelector('img'); img.onerror = () => { img.onerror = null; img.src = monogram(h.title); };
       d.onclick = () => select(h, d);
       return d;

@@ -98,7 +98,7 @@ async function unpackMrpack(zip, gameDir, progress) {
   else if (deps.forge || deps.neoforge) throw new Error('Модпаки на Forge/NeoForge пока не поддерживаются, нужен модпак на Fabric или Quilt.');
 
   const files = (index.files || []).filter(f => !f.env || f.env.client !== 'unsupported');
-  await pool(files, 6, f => download(f.downloads[0], safeJoin(gameDir, f.path), { sha1: f.hashes?.sha1 }),
+  await pool(files, 10, f => download(f.downloads[0], safeJoin(gameDir, f.path), { sha1: f.hashes?.sha1 }),
     (d, t) => progress({ task: 'Скачиваю файлы модпака', current: d, total: t }));
   extractOverrides(zip, gameDir, ['overrides/', 'client-overrides/']);
   return { mcVersion: deps.minecraft, loader, loaderVersion, name: index.name, packVersion: index.versionId, blocked: [] };
@@ -127,7 +127,7 @@ async function unpackCurseforge(zip, gameDir, apiKey, progress) {
     blocked.push({ name: nameOf[f.modId]?.name || f.fileName, file: f.fileName, url: nameOf[f.modId]?.url ? `${nameOf[f.modId].url}/files/${f.id}` : null });
     return false;
   });
-  await pool(ok, 6, f => {
+  await pool(ok, 10, f => {
     const folder = CF_CLASS_FOLDER[classOf[f.modId]] || 'mods';
     const sha1 = f.hashes?.find(h => h.algo === 1)?.value;
     return download(f.downloadUrl, safeJoin(path.join(gameDir, folder), f.fileName), { sha1 });

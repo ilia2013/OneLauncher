@@ -1,9 +1,9 @@
 {
-  "version": "1.0.4",
+  "version": "1.0.5",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "8b458ecfbc572bca78df1b2330bcf6ce94558ca1e714fd3145f55c717e576f22",
+  "sha256": "85d236c0fc12deec27b7fbef3ec2f1f296d1d34394cee2980b1eed670ba06c9a",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "976d7b7bf7f530ed50d4570a954f6028be5020964c89db02f43b2eb29e124631",
-  "notes": "Обновления теперь приходят прямо в лаунчер"
+  "notes": "Исправлены вылеты модов, которые пишут файлы (FancyMenu и др.), поддержка версий 26.x, оптимальные настройки Java, понятное окно при вылете игры"
 }

@@ -374,3 +374,11 @@ body { min-width: 0; }
 .upd-banner > .ic { color: var(--sel-2); }
 .upd-banner .upd-bar { width: 160px; height: 6px; border-radius: 99px; background: var(--field); overflow: hidden; }
 .upd-banner .upd-bar div { height: 100%; background: linear-gradient(90deg, #4ea235, var(--sel-2)); transition: width .2s; }
+
+/* окно краша */
+.crash-head { display: flex; gap: 12px; align-items: center; padding: 4px 2px 8px; }
+.crash-badge { width: 38px; height: 38px; border-radius: 10px; background: rgba(240,97,109,.15); color: var(--danger); display: grid; place-items: center; flex: none; }
+.crash-rows { display: flex; flex-direction: column; gap: 8px; }
+.crash-rows > div { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: start; }
+.crash-rows span { color: var(--muted); padding-top: 4px; }
+.crash-rows code { background: var(--field); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; user-select: text; font-size: 12px; }

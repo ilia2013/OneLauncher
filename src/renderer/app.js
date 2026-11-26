@@ -119,13 +119,13 @@ function openSettings(focusNick = false) {
         <span>Ник:</span><input type="text" id="sNick" maxlength="16" value="${esc(s.username)}" />
       </div></div>
       <div class="groupbox"><span class="gb-title">Память и окно игры</span><div class="form-grid" style="margin-top:4px">
-        <span>Мин. память (МБ):</span><input type="number" id="sMin" min="512" step="256" value="${s.ramMin}" />
-        <span>Макс. память (МБ):</span><input type="number" id="sMax" min="1024" step="256" value="${s.ramMax}" />
+        <span>Мин. память (МБ):</span><input type="number" id="sMin" min="512" step="256" value="${s.ramMin || ''}" placeholder="авто" />
+        <span>Макс. память (МБ):</span><input type="number" id="sMax" min="1024" step="256" value="${s.ramMax || ''}" placeholder="авто" />
         <span>Размер окна:</span><div class="row"><input type="number" id="sW" value="${s.width}" class="grow" /> × <input type="number" id="sH" value="${s.height}" class="grow" /></div>
       </div></div>
       <div class="groupbox"><span class="gb-title">Java</span><div class="form-grid" style="margin-top:4px">
         <span>Путь к Java:</span><input type="text" id="sJava" placeholder="Автоматически" value="${esc(s.javaPath)}" />
-        <span>Аргументы JVM:</span><input type="text" id="sArgs" placeholder="-XX:+UseG1GC" value="${esc(s.jvmArgs)}" />
+        <span>Аргументы JVM:</span><input type="text" id="sArgs" placeholder="оптимальные по умолчанию" value="${esc(s.jvmArgs)}" />
       </div></div>
       <div class="groupbox"><span class="gb-title">CurseForge</span><div class="form-grid" style="margin-top:4px">
         <span>Свой ключ API:</span><input type="password" id="sCf" value="${esc(s.cfApiKey)}" placeholder="Не обязательно" />
@@ -146,7 +146,7 @@ function openSettings(focusNick = false) {
     const nick = $('#sNick', m.root).value.trim();
     if (!/^[A-Za-z0-9_]{3,16}$/.test(nick)) return toast('Ник: от 3 до 16 символов, латиница, цифры и _', true);
     S.settings = await safe(() => api.call('settings:set', {
-      username: nick, ramMin: +$('#sMin', m.root).value, ramMax: +$('#sMax', m.root).value,
+      username: nick, ramMin: +$('#sMin', m.root).value || 0, ramMax: +$('#sMax', m.root).value || 0,
       width: +$('#sW', m.root).value, height: +$('#sH', m.root).value,
       javaPath: $('#sJava', m.root).value.trim(), jvmArgs: $('#sArgs', m.root).value.trim(),
       cfApiKey: $('#sCf', m.root).value.trim(), closeOnLaunch: $('#sHide', m.root).checked,
@@ -625,8 +625,8 @@ function paneInstSettings({ pane }, i) {
   pane.insertAdjacentHTML('beforeend', `
     <div class="hint-text">Пустые поля берутся из общих настроек.</div>
     <div class="groupbox" style="margin-top:10px"><span class="gb-title">Память</span><div class="form-grid" style="margin-top:4px">
-      <span>Мин. память (МБ):</span><input type="number" id="iMin" value="${i.ramMin || ''}" placeholder="${S.settings.ramMin}" />
-      <span>Макс. память (МБ):</span><input type="number" id="iMax" value="${i.ramMax || ''}" placeholder="${S.settings.ramMax}" />
+      <span>Мин. память (МБ):</span><input type="number" id="iMin" value="${i.ramMin || ''}" placeholder="${S.settings.ramMin || 'авто'}" />
+      <span>Макс. память (МБ):</span><input type="number" id="iMax" value="${i.ramMax || ''}" placeholder="${S.settings.ramMax || 'авто'}" />
     </div></div>
     <div class="groupbox" style="margin-top:10px"><span class="gb-title">Java</span><div class="form-grid" style="margin-top:4px">
       <span>Путь к Java:</span><input type="text" id="iJava" value="${esc(i.javaPath || '')}" placeholder="как в общих настройках" />
@@ -656,16 +656,52 @@ function progress(p) {
   $('.bar', box).style.width = (p.total ? Math.min(100, (p.current / p.total) * 100) : 0) + '%';
   $('span', box).textContent = `${p.task}  ${p.current}/${p.total}`;
 }
+// лог копится и выводится раз в кадр, чтобы болтливые модпаки не тормозили окно
+const logQueue = new Map();
+let logFlushQueued = false;
 function pushLog(id, line) {
   const lines = String(line).split(/\r?\n/).filter(l => l.trim());
+  if (!lines.length) return;
   const arr = (S.logs[id] ||= []);
   arr.push(...lines);
-  if (arr.length > 5000) arr.splice(0, arr.length - 5000);
-  if (consoleSink?.id === id && document.body.contains(consoleSink.con)) {
-    const c = consoleSink.con, atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 30;
-    c.insertAdjacentHTML('beforeend', lines.map(fmtLog).join(''));
+  if (arr.length > 4000) arr.splice(0, arr.length - 4000);
+  if (consoleSink?.id !== id) return;
+  (logQueue.get(id) || logQueue.set(id, []).get(id)).push(...lines);
+  if (!logFlushQueued) { logFlushQueued = true; requestAnimationFrame(flushLogs); }
+}
+function flushLogs() {
+  logFlushQueued = false;
+  const sink = consoleSink;
+  if (sink && document.body.contains(sink.con)) {
+    const lines = logQueue.get(sink.id) || [];
+    const c = sink.con, atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 30;
+    c.insertAdjacentHTML('beforeend', lines.slice(-1500).map(fmtLog).join(''));
+    while (c.childElementCount > 4000) c.firstElementChild.remove();
     if (atBottom) c.scrollTop = c.scrollHeight;
   }
+  logQueue.clear();
+}
+
+function showCrash(name, id, data) {
+  const c = data.crash || {};
+  const rows = [
+    c.description && ['Что делала игра', c.description],
+    c.cause && ['Причина', c.cause],
+    !c.cause && c.error && ['Ошибка', c.error],
+    c.frame && ['Где упала Java', c.frame],
+    c.mods && ['Подозрительные моды', c.mods],
+  ].filter(Boolean);
+  const m = dialog({
+    title: `${name}: игра вылетела`,
+    body: `<div class="crash-head"><div class="crash-badge"><i class="ic ic-x"></i></div><div><b>${esc(data.reason || 'Игра закрылась с ошибкой')}</b><div class="hint-text">Код выхода ${esc(String(data.code))}</div></div></div>
+      ${rows.length ? `<div class="crash-rows">${rows.map(([k, v]) => `<div><span>${esc(k)}</span><code>${esc(v)}</code></div>`).join('')}</div>` : '<div class="hint-text">Отчёт о краше не найден. Подробности в консоли сборки.</div>'}
+      ${c.mods ? '<div class="hint-text">Попробуй выключить или обновить эти моды во вкладке «Моды».</div>' : ''}`,
+    footer: `${c.file ? '<button class="btn" data-f><i class="ic ic-folder"></i>Открыть отчёт</button>' : ''}<button class="btn" data-con><i class="ic ic-term"></i>Консоль</button><span class="grow"></span>${c.mods ? '<button class="btn" data-mods><i class="ic ic-puzzle"></i>Моды</button>' : ''}<button class="btn ok" data-c>OK</button>`,
+  });
+  $('[data-c]', m.root).onclick = m.close;
+  $('[data-con]', m.root).onclick = () => { m.close(); openEditor(id, 'console'); };
+  if ($('[data-f]', m.root)) $('[data-f]', m.root).onclick = () => api.call('open:file', c.file);
+  if ($('[data-mods]', m.root)) $('[data-mods]', m.root).onclick = () => { m.close(); openEditor(id, 'mods'); };
 }
 api.on('launch:event', ({ id, kind, data }) => {
   const name = S.instances.find(x => x.id === id)?.name || id;
@@ -673,7 +709,12 @@ api.on('launch:event', ({ id, kind, data }) => {
   if (kind === 'progress') progress(data);
   if (kind === 'log') pushLog(id, data);
   if (kind === 'started') { progress(null); setStatus(`${name}: игра запущена`); loadInstances().then(resetQbButton); }
-  if (kind === 'closed') { setStatus(`${name}: игра закрыта`); if (data) toast(`Игра закрылась с ошибкой (код ${data}). Подробности в консоли.`, true); loadInstances().then(resetQbButton); }
+  if (kind === 'closed') {
+    const code = data && typeof data === 'object' ? data.code : data;
+    setStatus(`${name}: игра закрыта`);
+    if (code) showCrash(name, id, typeof data === 'object' ? data : { code });
+    loadInstances().then(resetQbButton);
+  }
 });
 api.on('pack:progress', p => progress(p));
 

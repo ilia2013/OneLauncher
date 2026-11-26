@@ -309,10 +309,10 @@ h('dialog:pick', async kind => {
 h('open:url', url => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
 h('open:root', () => shell.openPath(ROOT));
 
-// Обновления через GitHub Releases.
+// Обновления лежат в репозитории на GitHub (папка release).
 // Обычно качается только app.asar (несколько МБ) и подхватывается при перезапуске;
 // установщик целиком нужен, только если сменилась версия Electron.
-const UPDATE_REPO = 'ilia2013/OneLauncher';
+const UPDATE_BASE = 'https://raw.githubusercontent.com/ilia2013/OneLauncher/main/release/';
 const APP_VERSION = (global.__OL && global.__OL.version) || app.getVersion();
 const UPD_DIR = (global.__OL && global.__OL.updatesDir) || path.join(ROOT, 'updates');
 const ofs = require('original-fs');
@@ -343,27 +343,24 @@ async function checkForUpdates(manual = false) {
   try {
     updateState = { status: 'checking' };
     if (manual) send('update:state', updateState);
-    const rel = await getJSON(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, { Accept: 'application/vnd.github+json' });
-    const ver = rel.tag_name.replace(/^v/, '');
+    const meta = await getJSON(UPDATE_BASE + 'update.json?t=' + Date.now(), { 'Cache-Control': 'no-cache' });
+    const ver = String(meta.version);
+    const notes = meta.notes || '';
     if (!newer(ver, APP_VERSION)) { updateState = { status: 'latest', version: APP_VERSION }; if (manual) send('update:state', updateState); return updateState; }
-    const asset = name => (rel.assets || []).find(a => a.name === name);
-    const notes = rel.body || '';
-    const meta = asset('update.json') ? await getJSON(asset('update.json').browser_download_url) : null;
 
-    if (meta && meta.electron === process.versions.electron && asset(meta.asar)) {
+    if (meta.electron === process.versions.electron && meta.asar) {
       updateState = { status: 'downloading', version: ver, notes };
       send('update:state', updateState);
       const file = `app-${ver}.asar`;
-      await fetchToFile(asset(meta.asar).browser_download_url, path.join(UPD_DIR, file), 'Обновление', meta.sha256);
+      await fetchToFile(UPDATE_BASE + meta.asar, path.join(UPD_DIR, file), 'Обновление', meta.sha256);
       ofs.writeFileSync(path.join(UPD_DIR, 'current.json'), JSON.stringify({ version: ver, file, electron: meta.electron }));
       updateState = { status: 'ready', kind: 'asar', version: ver, notes };
     } else {
-      const setup = (rel.assets || []).find(a => /setup.*\.exe$/i.test(a.name));
-      if (!setup || process.platform !== 'win32') { updateState = { status: 'latest', version: APP_VERSION }; return updateState; }
+      if (!meta.setup || process.platform !== 'win32') { updateState = { status: 'latest', version: APP_VERSION }; return updateState; }
       updateState = { status: 'downloading', version: ver, notes };
       send('update:state', updateState);
       const file = path.join(TMP, `OneLauncher-Setup-${ver}.exe`);
-      await fetchToFile(setup.browser_download_url, file, 'Обновление');
+      await fetchToFile(meta.setup.startsWith('http') ? meta.setup : UPDATE_BASE + meta.setup, file, 'Обновление', meta.setupSha256);
       updateState = { status: 'ready', kind: 'installer', version: ver, file, notes };
     }
     send('update:state', updateState);

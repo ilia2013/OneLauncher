@@ -6,11 +6,11 @@
 - Моды, модпаки, ресурспаки и шейдеры с Modrinth, карты и модпаки с CurseForge
 - Java скачивается автоматически
 - Быстрая игра: ник, версия, «Играть»
-- Автообновление через GitHub Releases
+- Обновляется сам, прямо в лаунчере
 
 ## Установка
 
-Скачай `OneLauncher-Setup.exe` из [релизов](https://github.com/ilia2013/OneLauncher/releases/latest) и запусти. Права администратора не нужны.
+Скачай [OneLauncher-Setup.exe](https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe) и запусти. Права администратора не нужны.
 
 ## Разработка
 

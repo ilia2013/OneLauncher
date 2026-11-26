@@ -10,12 +10,12 @@ N=$(ls -d ~/.cache/electron-builder/nsis-3.0.4.1/*/ | head -1)
 (cd installer && NSISDIR=$N $N/linux/makensis -V1 -INPUTCHARSET UTF8 -DVER=$VER setup.nsi)
 echo "dist/OneLauncher-Setup.exe ($VER)"
 
-# файлы для релиза: установщик + лёгкое обновление (app.asar)
-mkdir -p dist/release
-cp dist/OneLauncher-Setup.exe dist/release/
-cp dist/win-unpacked/resources/app.asar dist/release/app.asar
+# файлы обновления: кладутся в папку release репозитория
+mkdir -p release
+cp dist/win-unpacked/resources/app.asar release/app.asar
 node -e "
 const fs=require('fs'),c=require('crypto');
-const h=c.createHash('sha256').update(fs.readFileSync('dist/release/app.asar')).digest('hex');
-fs.writeFileSync('dist/release/update.json',JSON.stringify({version:'$VER',electron:require('./node_modules/electron/package.json').version,asar:'app.asar',sha256:h},null,2));"
-ls -la dist/release
+const sha=f=>c.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+fs.writeFileSync('release/update.json',JSON.stringify({version:'$VER',electron:require('./node_modules/electron/package.json').version,asar:'app.asar',sha256:sha('release/app.asar'),setup:'https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe',setupSha256:sha('dist/OneLauncher-Setup.exe'),notes:process.env.NOTES||''},null,2));"
+cp dist/OneLauncher-Setup.exe release/OneLauncher-Setup.exe
+ls -la release

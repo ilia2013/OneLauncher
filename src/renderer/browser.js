@@ -58,6 +58,101 @@
   }
   window.renderDescription = (text, isHtml) => sanitize(isHtml ? text : md(text));
 
+  const LOADER_TAGS = { fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge', iris: 'Iris', optifine: 'OptiFine', canvas: 'Canvas' };
+  window.LOADER_TAGS = LOADER_TAGS;
+  const timeAgo = iso => {
+    const d = (Date.now() - new Date(iso)) / 86400000;
+    if (d < 1) return 'сегодня';
+    if (d < 30) return `${Math.floor(d)} дн. назад`;
+    if (d < 365) return `${Math.floor(d / 30)} мес. назад`;
+    return `${Math.floor(d / 365)} г. назад`;
+  };
+  window.timeAgo = timeAgo;
+  const hexColor = c => typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : '#2a3947';
+  const fmtDate = iso => new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
+
+  function lightbox(urls, start) {
+    let i = start;
+    const o = document.createElement('div');
+    o.className = 'lightbox';
+    const draw = () => { o.innerHTML = `<img src="${esc(remoteImg(urls[i]))}"><button class="lb-x">✕</button>${urls.length > 1 ? '<button class="lb-p">‹</button><button class="lb-n">›</button>' : ''}<div class="lb-c">${i + 1} / ${urls.length}</div>`; };
+    draw();
+    o.onclick = e => {
+      if (e.target.classList.contains('lb-p')) { i = (i - 1 + urls.length) % urls.length; draw(); }
+      else if (e.target.classList.contains('lb-n')) { i = (i + 1) % urls.length; draw(); }
+      else if (e.target.tagName !== 'IMG') { o.remove(); document.removeEventListener('keydown', key); }
+    };
+    const key = e => { if (e.key === 'Escape') o.click(); if (e.key === 'ArrowRight') { i = (i + 1) % urls.length; draw(); } if (e.key === 'ArrowLeft') { i = (i - 1 + urls.length) % urls.length; draw(); } };
+    document.addEventListener('keydown', key);
+    document.body.appendChild(o);
+  }
+
+  /**
+   * Рисует карточку проекта (шапка с баннером, вкладки «Описание / Галерея / Версии»).
+   * Возвращает список версий для выбора.
+   */
+  window.renderProjectDetails = async (box, h, { provider = 'modrinth', filter = {}, isCurrent = () => true } = {}) => {
+    box.innerHTML = '<div class="pd-skel"><div></div><div></div><div></div></div>';
+    let p, versions = [], gallery = [], body = '', isHtml = false, url = '', stats = [], chips = [], verRows = [];
+    if (provider === 'modrinth') {
+      const [proj, vs] = await Promise.all([api.call('mr:project', h.id), api.call('mr:versions', h.id, filter)]);
+      p = proj;
+      if (!isCurrent()) return [];
+      gallery = (p.gallery || []).sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0)).map(g => g.url);
+      body = p.body || p.description;
+      url = `https://modrinth.com/${p.project_type}/${p.slug}`;
+      stats = [['download', fmtNum(p.downloads), 'скачиваний'], ['heart', fmtNum(p.followers), 'подписчиков'], ['refresh', fmtDate(p.updated), 'обновлён']];
+      chips = [...(p.loaders || []).filter(l => LOADER_TAGS[l]).map(l => `<em class="lt ${l}">${LOADER_TAGS[l]}</em>`), ...(p.categories || []).filter(c => !LOADER_TAGS[c]).slice(0, 4).map(c => `<em>${esc(c)}</em>`)];
+      const links = [['Сайт', url], ['Баги', p.issues_url], ['Вики', p.wiki_url], ['Исходники', p.source_url], ['Discord', p.discord_url]].filter(x => x[1]);
+      chips.push(...links.map(([n, u]) => `<a class="pd-link" href="${esc(u)}">${n}</a>`));
+      versions = vs.map(v => ({ id: v.id, label: `${v.version_number}${v.version_type !== 'release' ? ' (' + v.version_type + ')' : ''} · MC ${v.game_versions.slice(-2).join(', ')} · ${v.loaders.join('/')}` }));
+      verRows = vs.slice(0, 60).map(v => `<tr><td><b>${esc(v.version_number)}</b>${v.version_type !== 'release' ? ` <em class="vt ${v.version_type}">${v.version_type}</em>` : ''}</td><td>${esc(v.game_versions.slice(-3).join(', '))}</td><td>${esc(v.loaders.join(', '))}</td><td><small>${fmtDate(v.date_published)}</small></td><td><small>${fmtNum(v.downloads)}</small></td></tr>`);
+    } else {
+      body = await api.call('cf:desc', h.id).catch(() => esc(h.description));
+      if (!isCurrent()) return [];
+      isHtml = true; p = { title: h.title, description: h.description, color: null };
+      gallery = h.screenshots || []; url = h.url || '';
+      stats = [['download', fmtNum(h.downloads), 'скачиваний']];
+      if (url) chips.push(`<a class="pd-link" href="${esc(url)}">CurseForge</a>`);
+      versions = (h.files || []).map(f => ({ id: f.id, label: `${f.name}${f.downloadUrl ? '' : ' (только с сайта)'} · ${(f.gameVersions || []).filter(v => /^\d/.test(v)).slice(0, 2).join(', ')}`, file: f }));
+      verRows = (h.files || []).map(f => `<tr><td><b>${esc(f.name)}</b></td><td>${esc((f.gameVersions || []).filter(v => /^\d/.test(v)).join(', '))}</td><td>${esc((f.gameVersions || []).filter(v => !/^\d/.test(v)).join(', '))}</td><td></td><td>${f.downloadUrl ? '' : '<small>только с сайта</small>'}</td></tr>`);
+    }
+    const banner = gallery[0];
+    const accent = hexColor(p.color);
+    box.innerHTML = `
+      <div class="pd-hero" style="--acc:${accent}">
+        ${banner ? `<img class="pd-banner" src="${esc(remoteImg(banner))}" alt="">` : ''}
+        <div class="pd-fade"></div>
+        <div class="pd-head">
+          <img class="pd-icon" src="${esc(iconSrc(h.icon_url || p.icon_url, h.title))}" alt="">
+          <div class="pd-ttl"><h2>${esc(p.title || h.title)}</h2><div class="pd-by">${h.author ? 'от ' + esc(h.author) : ''}</div></div>
+        </div>
+      </div>
+      <div class="pd-sum">${esc(p.description || h.description || '')}</div>
+      <div class="pd-stats">${stats.map(([ic, v, l]) => `<div><i class="ic ic-${ic}"></i><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+      <div class="pd-chips">${chips.join('')}</div>
+      <div class="pd-tabs"><button data-t="d" class="on">Описание</button>${gallery.length ? `<button data-t="g">Галерея <small>${gallery.length}</small></button>` : ''}<button data-t="v">Версии <small>${verRows.length}</small></button></div>
+      <div class="pd-pane" data-p="d">${renderDescription(body, isHtml)}</div>
+      <div class="pd-pane" data-p="g" hidden><div class="pd-gal">${gallery.map((u, i) => `<img data-i="${i}" src="${esc(remoteImg(u))}" loading="lazy" alt="">`).join('')}</div></div>
+      <div class="pd-pane" data-p="v" hidden><table class="qt"><thead><tr><th>Версия</th><th>Minecraft</th><th>Загрузчик</th><th>Дата</th><th></th></tr></thead><tbody>${verRows.join('') || '<tr><td colspan="5"><small>Нет версий</small></td></tr>'}</tbody></table></div>`;
+    const icon = box.querySelector('.pd-icon'); icon.onerror = () => { icon.onerror = null; icon.src = monogram(h.title); };
+    box.querySelectorAll('.pd-tabs button').forEach(b => b.onclick = () => {
+      box.querySelectorAll('.pd-tabs button').forEach(x => x.classList.toggle('on', x === b));
+      box.querySelectorAll('.pd-pane').forEach(x => { x.hidden = x.dataset.p !== b.dataset.t; });
+    });
+    box.querySelectorAll('.pd-gal img').forEach(img => img.onclick = () => lightbox(gallery, +img.dataset.i));
+    const bimg = box.querySelector('.pd-banner'); if (bimg) bimg.onclick = () => lightbox(gallery, 0);
+    box.scrollTop = 0;
+    return versions;
+  };
+  // ссылки внутри карточки открываются в браузере системы
+  document.addEventListener('click', e => {
+    const a = e.target.closest('.desc a, .pd-host a');
+    if (!a) return;
+    e.preventDefault();
+    if (a.href.startsWith('https://')) api.call('open:url', a.href);
+  });
+
   /**
    * opts: { provider: 'modrinth'|'curseforge', type, classId, title, logo, note, sorts,
    *         filter(): {gameVersion, loader}, bottomExtra: Element, actionLabel, onAction(sel), onSelect(sel) }
@@ -72,7 +167,7 @@
       ${opts.title ? `<div class="page-title">${esc(opts.title)}${opts.logo ? `<img class="src-logo" src="${opts.logo}">` : ''}</div>` : ''}
       ${opts.note ? `<div class="page-note">${opts.note}</div>` : ''}
       <div class="search-row"><input class="search" placeholder="Поиск и фильтр…" /><button class="btn" data-go>Поиск</button></div>
-      <div class="split"><div class="plist"></div><div class="desc"><div class="hint">Выбери проект слева, чтобы увидеть описание.</div></div></div>
+      <div class="split"><div class="plist"></div><div class="desc"><div class="empty">Выбери проект слева</div></div></div>
       <div class="bottom-row">
         <select data-sort>${sorts.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
         <span class="extra" style="display:flex;gap:10px;align-items:center"></span>
@@ -114,7 +209,7 @@
         if (reset && st.items[0]) select(st.items[0], list.querySelector('.pitem'));
       } catch (e) {
         if (req !== st.reqId) return;
-        if (e.message === 'NO_KEY') { list.innerHTML = ''; desc.innerHTML = opts.noKeyHtml || '<b>Нужен ключ CurseForge API</b>'; opts.onNoKey && opts.onNoKey(desc); return; }
+        if (e.message === 'NO_KEY') { list.innerHTML = ''; desc.innerHTML = '<div class="pd-pane">' + (opts.noKeyHtml || '<b>Нужен ключ CurseForge API</b>') + '</div>'; opts.onNoKey && opts.onNoKey(desc); return; }
         list.innerHTML = `<div class="empty"><b>Нет связи</b>${esc(e.message)}</div>`;
       }
     }
@@ -122,7 +217,12 @@
     function itemEl(h) {
       const d = document.createElement('div');
       d.className = 'pitem';
-      d.innerHTML = `<img src="${esc(iconSrc(h.icon_url, h.title))}" alt="" loading="lazy" decoding="async"><div><div class="t">${esc(h.title)}</div><div class="d">${esc(h.description)}</div></div>`;
+      const r = h.raw || {};
+      const loaders = (r.display_categories || r.categories || []).filter(c => LOADER_TAGS[c]).slice(0, 3);
+      const upd = r.date_modified ? timeAgo(r.date_modified) : '';
+      d.innerHTML = `<img src="${esc(iconSrc(h.icon_url, h.title))}" alt="" loading="lazy" decoding="async">
+        <div><div class="t">${esc(h.title)}</div><div class="d">${esc(h.description)}</div>
+        <div class="pm"><span title="Скачиваний"><i class="ic ic-download"></i>${fmtNum(h.downloads)}</span>${h.follows != null ? `<span title="Подписчиков"><i class="ic ic-heart"></i>${fmtNum(h.follows)}</span>` : ''}${upd ? `<span>${upd}</span>` : ''}${loaders.map(l => `<em class="lt ${l}">${LOADER_TAGS[l]}</em>`).join('')}</div></div>`;
       const img = d.querySelector('img'); img.onerror = () => { img.onerror = null; img.src = monogram(h.title); };
       d.onclick = () => select(h, d);
       return d;
@@ -134,42 +234,26 @@
       st.sel = h; st.versions = [];
       verSel.disabled = true; verSel.innerHTML = '<option>Загрузка…</option>';
       if (actBtn) actBtn.disabled = true;
-      desc.innerHTML = `<div class="hint">Загрузка описания…</div>`;
       opts.onSelect && opts.onSelect(selection());
       const myId = h.id;
       try {
-        if (opts.provider === 'modrinth') {
-          const f = opts.filter ? opts.filter() : {};
-          const [p, vs] = await Promise.all([api.call('mr:project', h.id), api.call('mr:versions', h.id, opts.type === 'modpack' ? {} : f)]);
-          if (st.sel?.id !== myId) return;
-          const links = [['Баги', p.issues_url], ['Вики', p.wiki_url], ['Исходный код', p.source_url], ['Discord', p.discord_url], ...(p.donation_urls || []).map(d => ['Поддержать', d.url])].filter(x => x[1]);
-          desc.innerHTML = `
-            <div><a href="https://modrinth.com/${esc(p.project_type)}/${esc(p.slug)}"><b>${esc(p.title)}</b></a><br>от <span>${esc(h.author || '')}</span> · ↓ ${fmtNum(p.downloads)} · ♥ ${fmtNum(p.followers)}</div>
-            ${links.length ? `<p>Ссылки:<br>${links.map(([n, u]) => `– ${n}: <a href="${esc(u)}">${esc(u)}</a>`).join('<br>')}</p>` : ''}
-            ${(p.gallery || []).length ? `<div class="gallery">${p.gallery.slice(0, 4).map(g => `<img src="${esc(remoteImg(g.url))}" alt="">`).join('')}</div>` : ''}
-            <hr>${renderDescription(p.body || p.description)}`;
-          st.versions = vs.map(v => ({ id: v.id, label: `${v.version_number}${v.version_type !== 'release' ? ' (' + v.version_type + ')' : ''} · MC ${v.game_versions.slice(-2).join(', ')} · ${v.loaders.join('/')}` }));
-        } else {
-          const html = await api.call('cf:desc', h.id).catch(() => esc(h.description));
-          if (st.sel?.id !== myId) return;
-          desc.innerHTML = `<div><a href="${esc(h.url || '')}"><b>${esc(h.title)}</b></a><br>от ${esc(h.author || '?')} · ↓ ${fmtNum(h.downloads)}</div>
-            ${(h.screenshots || []).length ? `<div class="gallery">${h.screenshots.map(u => `<img src="${esc(remoteImg(u))}">`).join('')}</div>` : ''}<hr>${renderDescription(html, true)}`;
-          st.versions = (h.files || []).map(f => ({ id: f.id, label: `${f.name}${f.downloadUrl ? '' : ' (только с сайта)'} · ${(f.gameVersions || []).filter(v => /^\d/.test(v)).slice(0, 2).join(', ')}`, file: f }));
-        }
-        verSel.innerHTML = st.versions.length ? st.versions.map(v => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('') : '<option value="">Нет подходящих версий</option>';
-        verSel.disabled = !st.versions.length;
-        if (actBtn) actBtn.disabled = !st.versions.length;
+        const f = opts.filter ? opts.filter() : {};
+        const vs = await renderProjectDetails(desc, h, { provider: opts.provider, filter: opts.type === 'modpack' ? {} : f, isCurrent: () => st.sel?.id === myId });
+        if (st.sel?.id !== myId) return;
+        st.versions = vs;
+        verSel.innerHTML = vs.length ? vs.map(v => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('') : '<option value="">Нет подходящих версий</option>';
+        verSel.disabled = !vs.length;
+        if (actBtn) actBtn.disabled = !vs.length;
         opts.onSelect && opts.onSelect(selection());
       } catch (e) {
         if (st.sel?.id !== myId) return;
-        desc.innerHTML = `<b>Ошибка</b><br>${esc(e.message)}`;
+        desc.innerHTML = `<div class="empty"><b>Ошибка</b>${esc(e.message)}</div>`;
         verSel.innerHTML = '<option></option>';
       }
     }
 
     const selection = () => st.sel && { item: st.sel, versionId: verSel.value || null, version: st.versions.find(v => String(v.id) === verSel.value) || null };
 
-    desc.addEventListener('click', e => { const a = e.target.closest('a'); if (a) { e.preventDefault(); if (a.href.startsWith('https://')) api.call('open:url', a.href); } });
     const debounced = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => run(true), 400); }; })();
     $('.search').addEventListener('input', debounced);
     $('.search').addEventListener('keydown', e => { if (e.key === 'Enter') run(true); });

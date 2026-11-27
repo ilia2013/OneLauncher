@@ -773,6 +773,7 @@ function switchTab(tab) {
   $$('.view').forEach(v => v.classList.remove('active'));
   if (tab === 'instances') return $('#view-instances').classList.add('active');
   if (tab === 'maps') { $('#view-maps').classList.add('active'); return showMaps(); }
+  if (tab === 'top') { $('#view-top').classList.add('active'); return showTop(); }
   $('#view-catalog').classList.add('active');
   if (!marqueeLoaded) loadMarquee();
   const page = $('#catalogPage');
@@ -835,6 +836,149 @@ function showMaps(force) {
   page.appendChild(mapsBrowser.el);
   mapsBrowser.el.addEventListener('click', e => { const a = e.target.closest('a'); if (a && a.closest('.desc')) { e.preventDefault(); } });
   mapsBrowser.run();
+}
+
+// Топ модпаков
+const TOP = { sort: 'downloads', version: '', offset: 0, total: 0, items: [], loaded: false, req: 0, hero: 0, heroTimer: null };
+const PACK_LOADERS = ['fabric', 'quilt'];
+
+async function showTop() {
+  if (TOP.loaded) return;
+  TOP.loaded = true;
+  // версии для фильтра: «все», последняя и самые популярные для модов
+  const chips = ['', '1.21.1', '1.20.1', '1.19.2', '1.18.2'];
+  try { const latest = (await getVersions()).find(v => v.type === 'release'); if (latest && !chips.includes(latest.id)) chips.splice(1, 0, latest.id); } catch {}
+  $('#topVers').innerHTML = chips.map(v => `<button data-v="${esc(v)}" class="${v === TOP.version ? 'on' : ''}">${v || 'Все версии'}</button>`).join('');
+  $('#topVers').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; TOP.version = b.dataset.v; $$('#topVers button').forEach(x => x.classList.toggle('on', x === b)); loadTop(true); };
+  $('#topSort').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; TOP.sort = b.dataset.s; $$('#topSort button').forEach(x => x.classList.toggle('on', x === b)); loadTop(true); };
+  $('#topQ').oninput = debounce(() => loadTop(true), 400);
+  $('#topMore').onclick = () => loadTop(false);
+  loadHero();
+  loadTop(true);
+}
+
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+const packBanner = h => h.featured_gallery || (h.gallery || [])[0] || null;
+
+async function loadHero() {
+  const box = $('#topHero');
+  box.innerHTML = '<div class="hero-skel"></div>';
+  try {
+    const r = await api.call('mr:search', { type: 'modpack', sort: 'follows', limit: 12, loaders: PACK_LOADERS });
+    const list = r.hits.filter(packBanner).slice(0, 6);
+    if (!list.length) { box.remove(); return; }
+    box.innerHTML = `<div class="hero-track">${list.map((h, i) => `
+      <div class="hero-slide ${i ? '' : 'on'}" style="--acc:${typeof h.color === 'number' ? '#' + h.color.toString(16).padStart(6, '0') : '#1b2631'}">
+        <img class="hero-bg" src="${esc(remoteImg(packBanner(h)))}" alt="">
+        <div class="hero-shade"></div>
+        <div class="hero-body">
+          <div class="hero-rank"><i class="ic ic-star"></i>Выбор игроков · #${i + 1}</div>
+          <div class="hero-title"><img src="${esc(iconSrc(h.icon_url, h.title))}" alt=""><h1>${esc(h.title)}</h1></div>
+          <p>${esc(h.description)}</p>
+          <div class="hero-meta"><span><i class="ic ic-download"></i>${fmtNumTop(h.downloads)}</span><span><i class="ic ic-heart"></i>${fmtNumTop(h.follows)}</span><span>${esc((h.versions || []).slice(-1)[0] || '')}</span>${(h.display_categories || []).filter(c => LOADER_TAGS[c]).map(c => `<em class="lt ${c}">${LOADER_TAGS[c]}</em>`).join('')}</div>
+          <div class="hero-btns"><button class="btn accent big-btn" data-inst="${i}"><i class="ic ic-download"></i>Установить</button><button class="btn glass" data-more="${i}">Подробнее</button></div>
+        </div>
+      </div>`).join('')}</div>
+      <button class="hero-nav l"><i class="ic ic-chevl"></i></button><button class="hero-nav r"><i class="ic ic-chevr"></i></button>
+      <div class="hero-dots">${list.map((_, i) => `<button data-d="${i}" class="${i ? '' : 'on'}"></button>`).join('')}</div>`;
+    const go = i => {
+      TOP.hero = (i + list.length) % list.length;
+      $$('.hero-slide', box).forEach((s, k) => s.classList.toggle('on', k === TOP.hero));
+      $$('.hero-dots button', box).forEach((s, k) => s.classList.toggle('on', k === TOP.hero));
+    };
+    const auto = () => { clearInterval(TOP.heroTimer); TOP.heroTimer = setInterval(() => { if ($('#view-top').classList.contains('active') && !box.matches(':hover')) go(TOP.hero + 1); }, 7000); };
+    box.onclick = e => {
+      const t = e.target.closest('button'); if (!t) return;
+      if (t.dataset.d) go(+t.dataset.d);
+      else if (t.classList.contains('l')) go(TOP.hero - 1);
+      else if (t.classList.contains('r')) go(TOP.hero + 1);
+      else if (t.dataset.inst) installTopPack(list[+t.dataset.inst], t);
+      else if (t.dataset.more) openPackDetails(list[+t.dataset.more]);
+      auto();
+    };
+    auto();
+  } catch { box.innerHTML = ''; }
+}
+const fmtNumTop = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + ' млн' : n >= 1e3 ? Math.round(n / 1e3) + ' тыс' : String(n ?? 0);
+
+async function loadTop(reset) {
+  const req = ++TOP.req, grid = $('#topGrid');
+  if (reset) { TOP.offset = 0; TOP.items = []; grid.innerHTML = Array.from({ length: 8 }, () => '<div class="tcard skel"><div class="tc-ban"></div><div class="tc-b"><div></div><div></div></div></div>').join(''); }
+  $('#topMore').disabled = true;
+  try {
+    const r = await api.call('mr:search', { type: 'modpack', query: $('#topQ').value.trim(), sort: TOP.sort, offset: TOP.offset, limit: 24, gameVersion: TOP.version || undefined, loaders: PACK_LOADERS });
+    if (req !== TOP.req) return;
+    if (reset) grid.innerHTML = '';
+    r.hits.forEach((h, k) => grid.appendChild(topCard(h, TOP.offset + k + 1)));
+    TOP.items.push(...r.hits); TOP.offset += r.hits.length; TOP.total = r.total_hits;
+    if (!TOP.items.length) grid.innerHTML = '<div class="empty" style="grid-column:1/-1"><b>Ничего не найдено</b>Попробуй другую версию или запрос.</div>';
+    $('#topMore').style.display = TOP.offset < TOP.total ? '' : 'none';
+  } catch (e) {
+    if (req !== TOP.req) return;
+    grid.innerHTML = `<div class="empty" style="grid-column:1/-1"><b>Нет связи с Modrinth</b>${esc(e.message)}</div>`;
+  }
+  $('#topMore').disabled = false;
+}
+
+function topCard(h, rank) {
+  const ban = packBanner(h);
+  const acc = typeof h.color === 'number' ? '#' + h.color.toString(16).padStart(6, '0') : '#24323f';
+  const c = el(`<div class="tcard" style="--acc:${acc}">
+    <div class="tc-ban">${ban ? `<img src="${esc(remoteImg(ban))}" loading="lazy" decoding="async" alt="">` : ''}<span class="tc-rank ${rank <= 3 ? 'gold' : ''}">#${rank}</span></div>
+    <div class="tc-b">
+      <div class="tc-head"><img class="tc-ic" src="${esc(iconSrc(h.icon_url, h.title))}" alt=""><div><div class="tc-t">${esc(h.title)}</div><div class="tc-a">от ${esc(h.author)}</div></div></div>
+      <div class="tc-d">${esc(h.description)}</div>
+      <div class="tc-m"><span><i class="ic ic-download"></i>${fmtNumTop(h.downloads)}</span><span><i class="ic ic-heart"></i>${fmtNumTop(h.follows)}</span><span class="tc-v">${esc((h.versions || []).slice(-1)[0] || '')}</span>${(h.display_categories || []).filter(x => LOADER_TAGS[x]).map(x => `<em class="lt ${x}">${LOADER_TAGS[x]}</em>`).join('')}</div>
+      <div class="tc-btns"><button class="btn accent" data-i><i class="ic ic-download"></i>Установить</button><button class="btn" data-m>Подробнее</button></div>
+    </div></div>`);
+  const ic = $('.tc-ic', c); ic.onerror = () => { ic.onerror = null; ic.src = monogram(h.title); };
+  $('[data-i]', c).onclick = e => { e.stopPropagation(); installTopPack(h, e.currentTarget); };
+  $('[data-m]', c).onclick = e => { e.stopPropagation(); openPackDetails(h); };
+  c.onclick = () => openPackDetails(h);
+  return c;
+}
+
+// ставим модпак: последняя версия на Fabric/Quilt (и под выбранную версию игры, если она выбрана)
+async function installTopPack(h, btn, versionId) {
+  const id = h.project_id || h.id;
+  const old = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<i class="ic ic-refresh"></i>Установка…';
+  try {
+    if (!versionId) {
+      const vs = await api.call('mr:versions', id, {});
+      const ok = vs.filter(v => v.loaders.some(l => PACK_LOADERS.includes(l)));
+      const pick = (TOP.version && ok.find(v => v.game_versions.includes(TOP.version))) || ok.find(v => v.version_type === 'release') || ok[0];
+      if (!pick) throw new Error('У этого модпака нет версии на Fabric или Quilt.');
+      versionId = pick.id;
+    }
+    const r = await api.call('pack:install', { kind: 'modrinth', versionId }, { name: h.title, icon: h.icon_url, group: 'Модпаки' });
+    progress(null);
+    if (r.blocked?.length) showBlocked(r.blocked);
+    S.selected = r.inst.id; await loadInstances();
+    btn.innerHTML = '<i class="ic ic-check"></i>Установлено';
+    toast(`«${h.title}» установлен. Он уже в «Сборках», можно играть.`);
+    setTimeout(() => { btn.innerHTML = old; btn.disabled = false; }, 2500);
+    return r.inst;
+  } catch (e) { progress(null); toast(e.message, true); btn.innerHTML = old; btn.disabled = false; }
+}
+
+function openPackDetails(h) {
+  const m = dialog({ title: h.title, wide: true, body: '<div class="pd-host desc"></div>',
+    footer: `<label class="lbl"><span>Версия:</span><select data-v disabled><option>Загрузка…</option></select></label><span class="grow"></span><button class="btn" data-c>Закрыть</button><button class="btn accent" data-pi disabled><i class="ic ic-download"></i>Установить</button><button class="btn ok" data-pp disabled><i class="ic ic-play"></i>Установить и играть</button>` });
+  const host = $('.pd-host', m.root), sel = $('[data-v]', m.root);
+  m.body.style.padding = '0';
+  $('[data-c]', m.root).onclick = m.close;
+  renderProjectDetails(host, { ...h, id: h.project_id || h.id }, { provider: 'modrinth' }).then(vs => {
+    sel.innerHTML = vs.length ? vs.map(v => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('') : '<option value="">Нет версий</option>';
+    const good = vs.find(v => /fabric|quilt/.test(v.label));
+    if (good) sel.value = good.id;
+    const none = !vs.length; sel.disabled = none; $('[data-pi]', m.root).disabled = none; $('[data-pp]', m.root).disabled = none;
+  }).catch(e => { host.innerHTML = `<div class="empty"><b>Ошибка</b>${esc(e.message)}</div>`; });
+  $('[data-pi]', m.root).onclick = e => installTopPack(h, e.currentTarget, sel.value);
+  $('[data-pp]', m.root).onclick = async e => {
+    const inst = await installTopPack(h, e.currentTarget, sel.value);
+    if (inst) { m.close(); switchTab('instances'); launchInst(inst.id); }
+  };
 }
 
 /* ---------- Бегущая строка ---------- */

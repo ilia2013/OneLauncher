@@ -15,6 +15,7 @@
     <div class="tsep"></div>
     <nav id="tabs" style="display:flex;gap:2px">
       <button class="tool active" data-tab="instances"><i class="ic ic-grid"></i>Сборки</button>
+      <button class="tool" data-tab="top"><i class="ic ic-flame"></i>Топ</button>
       <button class="tool" data-tab="mod"><i class="ic ic-puzzle"></i>Моды</button>
       <button class="tool" data-tab="modpack"><i class="ic ic-box"></i>Модпаки</button>
       <button class="tool" data-tab="maps"><i class="ic ic-map"></i>Карты</button>
@@ -51,6 +52,25 @@
         <div class="marquee-row" data-dir="right"><div class="marquee-track"></div></div>
       </div>
       <div id="catalogPage" class="page"></div>
+    </section>
+
+    <section class="view" id="view-top">
+      <div class="top-scroll" id="topScroll">
+        <div class="top-hero" id="topHero"></div>
+        <div class="top-bar" id="topBar">
+          <div class="top-h"><i class="ic ic-flame"></i>Топ модпаков</div>
+          <div class="seg" id="topSort">
+            <button data-s="downloads" class="on">Популярные</button>
+            <button data-s="follows">Любимые</button>
+            <button data-s="updated">Обновлённые</button>
+            <button data-s="newest">Новые</button>
+          </div>
+          <div class="chips" id="topVers"></div>
+          <input class="search" id="topQ" placeholder="Найти модпак…" />
+        </div>
+        <div class="top-grid" id="topGrid"></div>
+        <div class="top-more"><button class="btn" id="topMore">Показать ещё</button></div>
+      </div>
     </section>
 
     <section class="view" id="view-maps">

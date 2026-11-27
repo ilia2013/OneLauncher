@@ -10,9 +10,10 @@ const FOLDER = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaderpack
 const CF_CLASS_FOLDER = { 6: 'mods', 12: 'resourcepacks', 6552: 'shaderpacks' };
 
 // ================= Modrinth =================
-async function search({ query = '', type = 'mod', loader, gameVersion, sort = 'relevance', offset = 0, limit = 30 }) {
+async function search({ query = '', type = 'mod', loader, loaders, gameVersion, sort = 'relevance', offset = 0, limit = 30 }) {
   const facets = [[`project_type:${type}`]];
   if (loader && type === 'mod') facets.push([`categories:${loader}`]);
+  if (loaders && loaders.length) facets.push(loaders.map(l => `categories:${l}`));
   if (gameVersion) facets.push([`versions:${gameVersion}`]);
   const q = new URLSearchParams({ query, index: sort, offset, limit, facets: JSON.stringify(facets) });
   return getJSON(`${MR}/search?${q}`);

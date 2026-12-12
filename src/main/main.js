@@ -13,6 +13,7 @@ const lazy = name => { let m; return new Proxy({}, { get: (_, k) => (m ||= requi
 const agent = lazy('./agent');
 const share = lazy('./share');
 const doctor = lazy('./doctor');
+const friends = require('./friends');
 const lastStart = new Map(); // id -> время последнего запуска, чтобы найти свежий отчёт о краше
 
 // Пути и настройки
@@ -217,8 +218,8 @@ async function launch(id, extra = {}) {
     ev('log', line);
     // e4mc пишет в лог публичный адрес открытого мира
     const m = line.match(/Domain assigned: ([a-z0-9.-]+\.[a-z]{2,})|hosted on domain \[([a-z0-9.-]+\.[a-z]{2,})\]/i);
-    if (m) ev('host', m[1] || m[2]);
-    if (/no longer publicly hosted/i.test(line)) ev('host', null);
+    if (m) { ev('host', m[1] || m[2]); hostForFriends(inst, id, m[1] || m[2]); }
+    if (/no longer publicly hosted/i.test(line)) { ev('host', null); friends.publish({ st: 'playing', addr: null, code: null }); }
   });
 
   ev('status', loaderInfo.forge ? `Загрузка файлов и установка ${inst.loader === 'forge' ? 'Forge' : 'NeoForge'} (первый запуск — пара минут)…` : 'Загрузка файлов игры…');
@@ -228,11 +229,14 @@ async function launch(id, extra = {}) {
   if (!proc) throw new Error('Не удалось запустить игру, подробности в консоли.');
   running.set(id, proc);
   ev('started', null);
+  const packInfo = { n: inst.name, v: inst.mcVersion, l: inst.loader };
+  friends.publish({ st: 'playing', pack: packInfo, addr: null, code: null });
   send('perf:game', true);
   if (s.closeOnLaunch) win?.minimize();
 
   proc.on('close', code => {
     running.delete(id);
+    if (!running.size) friends.publish({ st: 'online', pack: null, addr: null, code: null });
     const cur = loadInst(id);
     if (cur) { cur.playTime = (cur.playTime || 0) + (Date.now() - started); cur.lastPlayed = Date.now(); saveInst(cur); }
     let info = null;
@@ -299,7 +303,7 @@ const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => {
 });
 
 h('settings:get', () => getSettings());
-h('settings:set', patch => { const s = { ...getSettings(), ...patch }; writeJSON(SETTINGS_FILE, s); return s; });
+h('settings:set', patch => { const s = { ...getSettings(), ...patch }; writeJSON(SETTINGS_FILE, s); if (patch.username) friends.setNick(patch.username.trim()); return s; });
 
 h('mc:versions', async () => (await mcManifest()).versions.map(v => ({ id: v.id, type: v.type, date: v.releaseTime })));
 h('mc:loaderVersions', (loader, mc) => loaderVersions(loader, mc));
@@ -317,6 +321,17 @@ h('inst:copy', id => {
 });
 h('inst:open', (id, sub = '') => { const p = path.join(gameDir(id), sub); fs.mkdirSync(p, { recursive: true }); return shell.openPath(p); });
 h('inst:launch', (id, extra) => launch(id, extra || {}));
+
+// друзья видят открытый мир, а код сборки помогает им поставить такую же
+async function hostForFriends(inst, id, addr) {
+  let code = null;
+  try { const r = await share.makeCode(await withLoaderVersion(loadInst(id)), gameDir(id)); if (r.code.length <= 2400) code = r.code; } catch {}
+  friends.publish({ st: 'hosting', pack: { n: inst.name, v: inst.mcVersion, l: inst.loader }, addr, code });
+}
+h('friends:get', () => friends.snapshot());
+h('friends:add', code => friends.add(code));
+h('friends:remove', id => friends.remove(id));
+h('friends:invite', id => friends.invite(id));
 
 // --quickPlayMultiplayer есть с 1.20, в старых версиях заходим через --server
 function hasQuickPlay(v) {
@@ -618,7 +633,9 @@ function cleanOldUpdates() {
 h('update:check', () => checkForUpdates(true));
 h('update:install', () => applyUpdate());
 h('update:state', () => ({ ...updateState, current: APP_VERSION }));
-app.on('before-quit', () => {
+let friendsBye = false;
+app.on('before-quit', e => {
+  if (!friendsBye) { friendsBye = true; e.preventDefault(); friends.goOffline().finally(() => app.quit()); return; }
   if (updateState.status === 'ready' && updateState.kind === 'installer' && !running.size) {
     updateState.status = 'installing';
     require('child_process').spawn(updateState.file, ['/S', '--updated'], { detached: true, stdio: 'ignore' }).unref();
@@ -693,6 +710,7 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 if (gotLock) app.whenReady().then(() => {
   protocol.handle('olimg', handleImage);
   createWindow();
+  try { friends.start(path.join(ROOT, 'friends.json'), (getSettings().username || 'Player').trim(), snap => send('friends:update', snap), ev => send('friends:event', ev)); } catch {}
   setTimeout(() => checkForUpdates(), 4000);
   setInterval(() => checkForUpdates(), 3 * 60 * 60 * 1000);
 });

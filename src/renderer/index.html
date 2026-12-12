@@ -16,12 +16,13 @@
         <button data-page="library"><i class="ic ic-grid"></i><span>Мои сборки</span><em id="libCount"></em></button>
         <button data-page="browse"><i class="ic ic-compass"></i><span>Каталог</span></button>
         <button data-page="top"><i class="ic ic-flame"></i><span>Популярное</span></button>
+        <button data-page="friends"><i class="ic ic-users"></i><span>Друзья</span><em id="frCount"></em></button>
         <button data-page="ai"><img class="sb-mascot" src="mascot.png" alt="" /><span>Помощник</span></button>
       </nav>
       <div class="sb-label">Недавние</div>
       <div class="sb-recent" id="sbRecent"></div>
       <div class="sb-bottom">
-        <button class="sb-icon" id="btnInvite" title="Пригласить друга"><i class="ic ic-userplus"></i></button>
+        <button class="sb-icon" id="btnInvite" title="Пригласить в OneLauncher"><i class="ic ic-userplus"></i></button>
         <button class="sb-icon" id="btnFolder" title="Папка лаунчера"><i class="ic ic-folder"></i></button>
         <button class="sb-icon" id="btnSettings" title="Настройки"><i class="ic ic-gear"></i></button>
       </div>
@@ -110,6 +111,11 @@
             <div class="top-grid" id="topGrid"></div>
             <div class="top-more"><button class="btn" id="topMore">Показать ещё</button></div>
           </div>
+        </section>
+
+        <!-- Друзья -->
+        <section class="view" id="view-friends">
+          <div class="scroll"><div class="fr-page" id="friendsPage"></div></div>
         </section>
 
         <!-- Помощник -->

@@ -1,9 +1,9 @@
 {
-  "version": "1.3.1",
+  "version": "1.4.0",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "167fd6fa8fbd2ccf9a1d77fbd239d4d7ef6106012aa0d21eb55e99a45a048ba2",
+  "sha256": "8f6cad01636d8cdbce1acd671f123e3d080c9e7fa9c6319955c524866d88f5a4",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Игра с другом через интернет: кнопка «С другом» на странице сборки, адрес мира ловится сам, друг заходит в один клик"
+  "notes": "Друзья: добавляй по коду, смотри, кто в сети и кто открыл мир, заходи к другу одной кнопкой"
 }

@@ -988,8 +988,8 @@ const targetInst = () => S.instances.find(i => i.id === S.target);
 
 // Навигация между страницами
 const NAV = { page: 'home', arg: null, history: [] };
-const PAGE_TITLES = { home: 'Главная', library: 'Мои сборки', browse: 'Каталог', top: 'Популярное', ai: 'Помощник' };
-const VIEW_OF = { home: 'view-home', library: 'view-library', instance: 'view-instance', browse: 'view-catalog', top: 'view-top', ai: 'view-ai' };
+const PAGE_TITLES = { home: 'Главная', library: 'Мои сборки', browse: 'Каталог', top: 'Популярное', friends: 'Друзья', ai: 'Помощник' };
+const VIEW_OF = { home: 'view-home', library: 'view-library', instance: 'view-instance', browse: 'view-catalog', top: 'view-top', friends: 'view-friends', ai: 'view-ai' };
 let currentTab = 'home';
 let CAT_TAB = 'mod';
 
@@ -1009,6 +1009,7 @@ function go(page, arg = null, { back = false } = {}) {
   if (page === 'browse') showCatalog(arg?.cat || CAT_TAB);
   if (page === 'top') showTop();
   if (page === 'ai') showAi();
+  if (page === 'friends') renderFriends();
 }
 function goBack() { const h = NAV.history.pop(); if (h) go(h.page, h.arg, { back: true }); else go('library', null, { back: true }); }
 
@@ -1256,6 +1257,107 @@ async function optimizeInst(i) {
 }
 
 
+
+// Друзья
+const FR = { code: '', friends: [], connected: false };
+const agoFine = t => { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'только что' : m < 60 ? `${m} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : timeAgo(t); };
+const FR_ST = { online: 'В сети', playing: 'Играет', hosting: 'Открыл мир', offline: 'Не в сети' };
+function frStatus(f) {
+  if (f.st === 'hosting') return `Открыл мир «${esc(f.pack?.n || '')}» · ${esc(f.pack?.v || '')} ${LOADER_NAME[f.pack?.l] || ''}`;
+  if (f.st === 'playing') return `Играет в «${esc(f.pack?.n || '')}» · ${esc(f.pack?.v || '')} ${LOADER_NAME[f.pack?.l] || ''}`;
+  if (f.st === 'online') return 'В сети';
+  return f.seen ? `Был в сети ${agoFine(f.seen)}` : 'Ещё не заходил';
+}
+function onFriends(snap) {
+  Object.assign(FR, snap);
+  const on = FR.friends.filter(f => f.st !== 'offline').length;
+  $('#frCount').textContent = on || '';
+  $('#frCount').classList.toggle('on', on > 0);
+  if (NAV.page === 'friends') renderFriends();
+}
+api.on('friends:update', onFriends);
+api.on('friends:event', ev => {
+  if (ev.type === 'added-me') toast(`${ev.nick} добавил тебя в друзья`);
+  if (ev.type === 'hosting' || ev.type === 'invite') {
+    const what = ev.type === 'invite' ? 'зовёт тебя в свой мир' : 'открыл мир';
+    const b = updateBanner(`<i class="ic ic-users"></i><span><b>${esc(ev.nick)}</b> ${what} «${esc(ev.pack?.n || '')}»<br><span class="muted">${esc(ev.pack?.v || '')} ${LOADER_NAME[ev.pack?.l] || ''}</span></span><button class="btn accent" data-j>Зайти</button><button class="btn" data-no>Позже</button>`);
+    $('[data-j]', b).onclick = () => { updateBanner(null); joinFriend({ ...ev, addr: ev.addr }); };
+    $('[data-no]', b).onclick = () => updateBanner(null);
+  }
+});
+
+async function addFriend(code) {
+  try { onFriends(await api.call('friends:add', code)); toast('Друг добавлен. Он появится в списке, когда откроет лаунчер.'); return true; }
+  catch (e) { toast(e.message, true); return false; }
+}
+
+// зайти к другу: ищем такую же сборку, если нет — предлагаем поставить по коду
+async function joinFriend(f) {
+  if (!f.addr) return toast('Друг сейчас не открыл мир', true);
+  const p = f.pack || {};
+  const same = S.instances.filter(i => i.mcVersion === p.v && i.loader === p.l);
+  const exact = same.find(i => i.name === p.n);
+  if (exact) {
+    if (exact.running) return toast('Эта сборка уже запущена. Закрой игру и попробуй снова.', true);
+    const r = await prepareFriend(exact).catch(e => { progress(null); toast(e.message, true); });
+    if (!r) return;
+    go('instance', { id: exact.id }); launchInst(exact.id, { join: f.addr });
+    return;
+  }
+  if (!same.length && f.code) {
+    toast(`У тебя нет сборки «${p.n}». Поставь её, потом нажми «Зайти» ещё раз.`);
+    return openCreate('code', f.code);
+  }
+  openFriend(same[0] || S.instances.find(x => x.id === S.selected) || S.instances[0], 'join', f.addr);
+}
+
+function renderFriends() {
+  const box = $('#friendsPage');
+  const online = FR.friends.filter(f => f.st !== 'offline').sort((a, b) => (b.st === 'hosting') - (a.st === 'hosting'));
+  const offline = FR.friends.filter(f => f.st === 'offline').sort((a, b) => (b.seen || 0) - (a.seen || 0));
+  const hosting = Object.keys(S.host).length > 0;
+  const row = f => `<div class="fr-row ${f.st}" data-id="${esc(f.id)}">
+      <div class="fr-ava"><img src="${monogram(f.nick, false)}" alt=""><i></i></div>
+      <div class="grow"><b>${esc(f.nick)}</b><span>${frStatus(f)}</span></div>
+      ${f.st === 'hosting' ? `<button class="btn primary" data-f="join"><i class="ic ic-play"></i>Зайти</button>` : ''}
+      ${hosting && f.st !== 'offline' && f.st !== 'hosting' ? `<button class="btn" data-f="invite"><i class="ic ic-send"></i>Позвать</button>` : ''}
+      ${f.code && f.st !== 'offline' ? `<button class="btn icon sm-i" data-f="pack" title="Поставить его сборку"><i class="ic ic-download"></i></button>` : ''}
+      <button class="btn icon sm-i ghost" data-f="more" title="Ещё"><i class="ic ic-more"></i></button>
+    </div>`;
+  box.innerHTML = `
+    <div class="fr-top">
+      <div class="card fr-me">
+        <div class="fr-me-h"><b>Твой код друга</b><span class="fr-conn ${FR.connected ? 'on' : ''}">${FR.connected ? 'Подключено' : 'Подключение…'}</span></div>
+        <div class="hint-text">Отправь его другу. Когда он добавит код, вы появитесь друг у друга в списке и будете видеть, кто открыл мир.</div>
+        <code class="fr-code" title="${esc(FR.code)}">${esc(FR.code || '…')}</code>
+        <div class="row"><button class="btn primary" data-f="copyinv"><i class="ic ic-send"></i>Скопировать приглашение</button><button class="btn" data-f="copycode"><i class="ic ic-copy"></i>Только код</button></div>
+      </div>
+      <div class="card fr-add">
+        <b>Добавить друга</b>
+        <div class="hint-text">Вставь код, который прислал друг. Он начинается с OLF1:</div>
+        <div class="row nowrap"><input type="text" id="frCodeIn" placeholder="OLF1:…" spellcheck="false"><button class="btn primary" data-f="add"><i class="ic ic-plus"></i>Добавить</button></div>
+      </div>
+    </div>
+    ${FR.friends.length ? `
+      ${online.length ? `<div class="sec-h small"><h3>В сети · ${online.length}</h3></div><div class="fr-list">${online.map(row).join('')}</div>` : ''}
+      ${offline.length ? `<div class="sec-h small"><h3>Не в сети · ${offline.length}</h3></div><div class="fr-list">${offline.map(row).join('')}</div>` : ''}`
+    : `<div class="empty big"><img src="mascot.png" class="empty-mascot" alt=""><b>Пока никого</b>Отправь другу приглашение: он скачает лаунчер, и вы сразу окажетесь в списке друзей друг у друга.</div>`}`;
+  $('#frCodeIn', box).onkeydown = e => { if (e.key === 'Enter') $('[data-f=add]', box).click(); };
+  box.onclick = async e => {
+    const b = e.target.closest('[data-f]'); if (!b) return;
+    const a = b.dataset.f, f = FR.friends.find(x => x.id === b.closest('[data-id]')?.dataset.id);
+    if (a === 'copycode') { await api.call('clipboard:write', FR.code); toast('Код друга скопирован'); }
+    if (a === 'copyinv') { const url = await api.call('share:launcherUrl'); await api.call('clipboard:write', `Давай играть в Minecraft вместе!\n1) Скачай лаунчер OneLauncher: ${url}\n2) Скопируй это сообщение и открой лаунчер, он сам добавит меня в друзья.\n\nМой код друга: ${FR.code}`); toast('Приглашение скопировано, отправь его другу'); }
+    if (a === 'add') { const inp = $('#frCodeIn', box); if (await addFriend(inp.value)) inp.value = ''; }
+    if (a === 'join' && f) joinFriend(f);
+    if (a === 'pack' && f?.code) openCreate('code', f.code);
+    if (a === 'invite' && f) { try { await api.call('friends:invite', f.id); toast(`${f.nick} получил приглашение`); } catch (er) { toast(er.message, true); } }
+    if (a === 'more' && f) popMenu(b, [
+      { icon: 'trash', label: 'Удалить из друзей', danger: true, run: async () => { if (await confirmBox(`Удалить ${f.nick} из друзей?`)) onFriends(await api.call('friends:remove', f.id)); } },
+    ]);
+  };
+}
+
 // Игра с другом
 const ADDR_RE = /^[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?$|^\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?$/i;
 function hostBox(i) {
@@ -1269,7 +1371,7 @@ async function copyHost(i, full) {
     let code = '';
     try { code = (await api.call('share:code', i.id)).code; } catch {}
     const url = await api.call('share:launcherUrl');
-    text = `Заходи ко мне в Minecraft!\nАдрес: ${addr}\n\nУ кого есть OneLauncher: скопируй это сообщение и открой лаунчер, он сам предложит зайти.${code ? `\nЕсли у тебя нет моей сборки «${i.name}», сначала поставь её по коду:\n${code}` : ''}\n\nЛаунчер: ${url}`;
+    text = `Заходи ко мне в Minecraft!\nАдрес: ${addr}\n\nУ кого есть OneLauncher: скопируй это сообщение и открой лаунчер, он сам предложит зайти.${code ? `\nЕсли у тебя нет моей сборки «${i.name}», сначала поставь её по коду:\n${code}` : ''}${FR.code ? `\n\nДобавь меня в друзья, чтобы видеть, когда я открываю мир:\n${FR.code}` : ''}\n\nЛаунчер: ${url}`;
   }
   await api.call('clipboard:write', text);
   toast(full ? 'Приглашение скопировано, отправь его другу' : 'Адрес скопирован');
@@ -1283,6 +1385,7 @@ function onHost(id, addr) {
     $('[data-cp]', b).onclick = () => { copyHost(i, false); updateBanner(null); };
   } else if ($('#updBanner')?.textContent.includes('открыт для друга')) updateBanner(null);
   if (NAV.page === 'instance' && NAV.arg?.id === id && NAV.arg.tab === 'overview') showInstTab('overview');
+  if (NAV.page === 'friends') renderFriends();
 }
 
 async function prepareFriend(i) {
@@ -1404,6 +1507,14 @@ async function checkClipboard() {
       lastClip = addr[0]; localStorage['clipSeen'] = addr[0];
       const b = updateBanner(`<i class="ic ic-userplus"></i><span>Друг прислал адрес мира <b>${esc(addr[0])}</b></span><button class="btn accent" data-j>Зайти</button><button class="btn" data-no>Не сейчас</button>`);
       $('[data-j]', b).onclick = () => { updateBanner(null); openFriend(S.instances.find(x => x.id === S.selected) || S.instances[0], 'join', addr[0]); };
+      $('[data-no]', b).onclick = () => updateBanner(null);
+      return;
+    }
+    const fc = t && t.match(/OLF1:[a-z2-7]{20,40}\.[A-Za-z0-9_-]{43}/);
+    if (fc && fc[0] !== FR.code && fc[0] !== lastClip && localStorage['clipSeen'] !== fc[0]) {
+      lastClip = fc[0]; localStorage['clipSeen'] = fc[0];
+      const b = updateBanner(`<i class="ic ic-users"></i><span>В буфере код друга. Добавить его в друзья?</span><button class="btn accent" data-add>Добавить</button><button class="btn" data-no>Не сейчас</button>`);
+      $('[data-add]', b).onclick = () => { updateBanner(null); addFriend(fc[0]); };
       $('[data-no]', b).onclick = () => updateBanner(null);
       return;
     }
@@ -1623,7 +1734,7 @@ $('#tbBack').onclick = goBack;
 $('#btnAdd').onclick = () => openCreate();
 $('#btnSettings').onclick = () => openSettings();
 $('#btnAccount').onclick = () => openSettings(true);
-$('#btnInvite').onclick = () => openInvite();
+$('#btnInvite').onclick = () => go('friends');
 $('#btnFolder').onclick = () => api.call('open:root');
 $('#instFilter').oninput = renderInstances;
 $('#libSort').onchange = renderInstances;
@@ -1639,6 +1750,7 @@ document.addEventListener('keydown', e => {
   await loadInstances();
   go('home', null, { back: true });
   initQuickbar();
+  api.call('friends:get').then(onFriends).catch(() => {});
   setTimeout(checkClipboard, 1200);
   if (S.settings.username === 'Player') setTimeout(() => $('#qbNick').focus(), 200);
 })();

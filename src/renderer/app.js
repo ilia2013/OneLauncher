@@ -1178,6 +1178,26 @@ async function showAi() {
   ta.oninput = fit;
   ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAi(); } };
   $('#aiGo').onclick = sendAi;
+  const tgt = $('#aiTarget');
+  tgt.value = localStorage.aiTarget || 35;
+  const paint = () => { $('#aiTargetV').textContent = tgt.value; tgt.style.setProperty('--p', ((tgt.value - tgt.min) / (tgt.max - tgt.min) * 100) + '%'); };
+  paint();
+  tgt.oninput = paint;
+  tgt.onchange = () => {
+    localStorage.aiTarget = tgt.value;
+    const p = AI.plan, n = +tgt.value;
+    if (!p || AI.busy) return;
+    if (n < p.mods.length) {
+      // лишнее убираем с конца: там менее важные моды, основа остаётся
+      const cut = p.mods.length - n;
+      p.mods = p.mods.slice(0, n);
+      renderAiPack();
+      aiMsg('bot', `Убрал ${cut} менее важных модов, теперь в сборке ${n}.`);
+    } else if (n > p.mods.length + 2) {
+      $('#aiPrompt').value = `Добери ещё модов до ${n}`;
+      sendAi();
+    }
+  };
   $('#aiNew').onclick = () => { if (!AI.busy) aiGreeting(); };
 }
 api.on('agent:step', st => {
@@ -1200,8 +1220,9 @@ async function sendAi() {
   AI.live = aiMsg('bot', `<div class="typing"><i></i><i></i><i></i></div><div class="steps"></div><div class="hint-text">Найдено модов: <b class="found-n">0</b></div>`);
   const before = AI.plan;
   try {
-    const opts = before ? { gameVersion: before.gameVersion, loader: before.loader } : { gameVersion: $('#aiVersion').value, loader: $('#aiLoader').value };
-    const plan = await api.call('agent:plan', text, opts, before ? { name: before.name, summary: before.summary, gameVersion: before.gameVersion, loader: before.loader, mods: before.mods } : null);
+    const target = +$('#aiTarget').value;
+    const opts = before ? { gameVersion: before.gameVersion, loader: before.loader, target } : { gameVersion: $('#aiVersion').value, loader: $('#aiLoader').value, target };
+    const plan = await api.call('agent:plan', text, opts, before ? { name: before.name, summary: before.summary, prompt: before.prompt, gameVersion: before.gameVersion, loader: before.loader, mods: before.mods } : null);
     AI.plan = plan;
     AI.live.querySelector('.typing')?.remove();
     AI.live.querySelector('.st.cur')?.classList.replace('cur', 'done');

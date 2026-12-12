@@ -1,9 +1,9 @@
 {
-  "version": "1.0.9",
+  "version": "1.1.0",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "6699dba6c4b2e40b27e5ab5f56271e0916abeb03c9162936cf822ee05c80ae8e",
+  "sha256": "a3cff085f63f90144600bcad18d5b9ab94d65126ff0ad31e31777c72fe063846",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Новый ИИ-помощник: чат с маскотом, можно просить добавить или убрать моды; лаунчер быстрее и легче; исправлены ошибки"
+  "notes": "Помощник собирает сборки лучше: проверенные наборы модов под каждую тему, без конфликтов; ползунок количества модов"
 }

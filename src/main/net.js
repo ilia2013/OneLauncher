@@ -7,10 +7,15 @@ const { pipeline } = require('stream/promises');
 
 const UA = 'Onelove/OneLauncher/1.0.0 (desktop launcher)';
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function getJSON(url, headers = {}) {
-  const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json', ...headers } });
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
-  return res.json();
+  // Modrinth ограничивает число запросов: при 429 ждём и пробуем снова
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json', ...headers } });
+    if (res.status === 429 && attempt < 5) { await sleep((+res.headers.get('retry-after') || 2) * 1000 + attempt * 500); continue; }
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+    return res.json();
+  }
 }
 
 function sha1File(file) {

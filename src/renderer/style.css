@@ -741,3 +741,8 @@ em.lt { font-size: 12px; padding: 2px 10px; }
 /* экономия ресурсов: лаунчер свёрнут, не в фокусе или идёт игра */
 body.idle *, body.idle *::before, body.idle *::after { animation-play-state: paused !important; }
 body.idle .marquee-track { animation-play-state: paused !important; }
+.ai-count { gap: 8px; }
+.ai-count b { min-width: 28px; text-align: center; padding: 2px 8px; border-radius: 8px; background: rgba(217,119,87,.16); color: #f0a487; font-variant-numeric: tabular-nums; }
+.ai-count input[type=range] { -webkit-appearance: none; appearance: none; width: 150px; height: 6px; border-radius: 99px; background: linear-gradient(90deg, #d97757 var(--p, 20%), #24323f var(--p, 20%)); outline: none; cursor: pointer; }
+.ai-count input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3px solid #d97757; box-shadow: 0 2px 8px rgba(0,0,0,.4); transition: transform .15s var(--spring); }
+.ai-count input[type=range]:active::-webkit-slider-thumb { transform: scale(1.25); }

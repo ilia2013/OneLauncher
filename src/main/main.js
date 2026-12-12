@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net, clipboard, nativeImage } = require('electron');
 const crypto = require('crypto');
 
 // olimg:// отдаёт картинки с Modrinth/CurseForge через кэш на диске
@@ -328,6 +328,103 @@ async function hostForFriends(inst, id, addr) {
   try { const r = await share.makeCode(await withLoaderVersion(loadInst(id)), gameDir(id)); if (r.code.length <= 2400) code = r.code; } catch {}
   friends.publish({ st: 'hosting', pack: { n: inst.name, v: inst.mcVersion, l: inst.loader }, addr, code });
 }
+// ===== Новости Minecraft (тот же источник, что у официального лаунчера) =====
+const MOJ = 'https://launchercontent.mojang.com';
+let newsCache = null;
+h('news:get', async () => {
+  if (newsCache && Date.now() - newsCache.t < 30 * 60 * 1000) return newsCache.data;
+  const { getJSON } = require('./net');
+  const [n, p] = await Promise.all([getJSON(`${MOJ}/v2/news.json`).catch(() => ({ entries: [] })), getJSON(`${MOJ}/v2/javaPatchNotes.json`).catch(() => ({ entries: [] }))]);
+  const img = o => (o && o.url ? MOJ + o.url : null);
+  const news = (n.entries || [])
+    .filter(x => /Java/.test(x.category) || (x.newsType || []).includes('Java'))
+    .concat((n.entries || []).filter(x => x.category === 'Minecraft for Windows').slice(0, 6))
+    .map(x => ({ id: x.id, title: x.title.trim(), text: x.text, date: x.date, tag: x.tag, category: x.category, image: img(x.newsPageImage) || img(x.playPageImage), card: img(x.playPageImage) || img(x.newsPageImage), link: x.readMoreLink }))
+    .filter((x, i, arr) => arr.findIndex(y => y.title.toLowerCase() === x.title.toLowerCase()) === i)
+    .sort((a, b) => (/Java/.test(b.category) - /Java/.test(a.category)) || String(b.date).localeCompare(String(a.date))).slice(0, 24);
+  const patches = (p.entries || []).slice(0, 60).map(x => ({ id: x.id, title: x.title, version: x.version, type: x.type, date: x.date, image: img(x.image), path: x.contentPath, short: x.shortText }));
+  const data = { news, patches };
+  if (news.length || patches.length) newsCache = { t: Date.now(), data };
+  return data;
+});
+h('news:patch', async rel => {
+  if (!/^javaPatchNotes\/[\w.-]+\.json$/.test(rel)) throw new Error('Неверная ссылка');
+  return (await require('./net').getJSON(`${MOJ}/v2/${rel}`)).body || '';
+});
+
+// ===== Обновление модов одной кнопкой =====
+h('inst:checkUpdates', async id => {
+  const inst = loadInst(id);
+  if (inst.loader === 'vanilla') return [];
+  const { sha1File, postJSON } = require('./net');
+  const dir = path.join(gameDir(id), 'mods');
+  if (!fs.existsSync(dir)) return [];
+  const files = fs.readdirSync(dir).filter(f => /\.jar$/.test(f));
+  const byHash = {};
+  for (const f of files) { try { byHash[await sha1File(path.join(dir, f))] = f; } catch {} }
+  const hashes = Object.keys(byHash);
+  if (!hashes.length) return [];
+  const loaders = inst.loader === 'quilt' ? ['quilt', 'fabric'] : [inst.loader];
+  const [cur, next] = await Promise.all([
+    postJSON('https://api.modrinth.com/v2/version_files', { hashes, algorithm: 'sha1' }),
+    postJSON('https://api.modrinth.com/v2/version_files/update', { hashes, algorithm: 'sha1', loaders, game_versions: [inst.mcVersion] }),
+  ]);
+  const out = [];
+  const projIds = new Set();
+  for (const h of hashes) {
+    const a = cur[h], b = next[h];
+    if (!a || !b || a.id === b.id || new Date(b.date_published) <= new Date(a.date_published)) continue;
+    const file = b.files.find(f => f.primary) || b.files[0];
+    out.push({ file: byHash[h], projectId: b.project_id, from: a.version_number, to: b.version_number, versionId: b.id, url: file.url, filename: file.filename, sha1: file.hashes?.sha1 });
+    projIds.add(b.project_id);
+  }
+  if (projIds.size) {
+    const ps = await require('./net').getJSON(`https://api.modrinth.com/v2/projects?ids=${encodeURIComponent(JSON.stringify([...projIds]))}`).catch(() => []);
+    for (const u of out) { const p = ps.find(x => x.id === u.projectId); if (p) { u.title = p.title; u.icon = p.icon_url; } }
+  }
+  return out.sort((a, b) => (a.title || a.file).localeCompare(b.title || b.file));
+});
+h('inst:applyUpdates', async (id, list) => {
+  if (running.has(id)) throw new Error('Закрой игру перед обновлением модов');
+  const inst = loadInst(id);
+  const { download, safeJoin } = require('./net');
+  const dir = path.join(gameDir(id), 'mods');
+  let done = 0; const failed = [];
+  for (const u of list) {
+    send('pack:progress', { task: `Обновляю ${u.title || u.file}`, current: done, total: list.length });
+    try {
+      await download(u.url, safeJoin(dir, u.filename), { sha1: u.sha1 });
+      if (u.filename !== u.file) fs.rmSync(safeJoin(dir, u.file), { force: true });
+      const c = inst.content?.[u.projectId];
+      if (c) Object.assign(c, { file: u.filename, version: u.to, versionId: u.versionId });
+      done++;
+    } catch { failed.push(u.title || u.file); }
+  }
+  saveInst(inst);
+  send('pack:progress', null);
+  return { done, failed };
+});
+
+// ===== Скриншоты из всех сборок =====
+h('shots:all', () => {
+  const out = [];
+  for (const id of fs.existsSync(INSTANCES) ? fs.readdirSync(INSTANCES) : []) {
+    let inst; try { inst = loadInst(id); } catch { continue; }
+    const dir = path.join(gameDir(id), 'screenshots');
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir)) {
+      if (!/\.(png|jpe?g)$/i.test(f)) continue;
+      const full = path.join(dir, f);
+      try { const st = fs.statSync(full); out.push({ inst: id, instName: inst.name, name: f, path: full, url: 'file://' + full.replace(/\\/g, '/'), mtime: st.mtimeMs, size: st.size }); } catch {}
+    }
+  }
+  return out.sort((a, b) => b.mtime - a.mtime).slice(0, 300);
+});
+const insideInstances = f => path.resolve(f).startsWith(path.resolve(INSTANCES) + path.sep);
+h('shots:copy', f => { if (!insideInstances(f)) throw new Error('Нет доступа'); clipboard.writeImage(nativeImage.createFromPath(f)); return true; });
+h('shots:reveal', f => { if (insideInstances(f)) shell.showItemInFolder(f); });
+h('shots:delete', async f => { if (!insideInstances(f)) throw new Error('Нет доступа'); await shell.trashItem(f); return true; });
+
 h('friends:get', () => friends.snapshot());
 h('friends:add', code => friends.add(code));
 h('friends:remove', id => friends.remove(id));
@@ -650,9 +747,9 @@ function createWindow() {
   const b = readJSON(WIN_FILE, {});
   win = new BrowserWindow({
     width: b.width || 1240, height: b.height || 780, x: b.x, y: b.y, minWidth: 960, minHeight: 600, show: false,
-    backgroundColor: '#0b0e13', title: 'OneLauncher',
+    backgroundColor: '#101113', title: 'OneLauncher',
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#0b0e13', symbolColor: '#b9c1cc', height: 48 },
+    titleBarOverlay: { color: '#101113', symbolColor: '#c2c5cc', height: 48 },
     icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: true },
   });

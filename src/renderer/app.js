@@ -49,65 +49,244 @@ function renderAccount() {
   updateQbHead();
 }
 
-// Быстрая игра
+// ===== Главная: сцена, панель «Играть», новости =====
 const QB = (() => { try { return JSON.parse(localStorage.qb || '{}'); } catch { return {}; } })();
 const saveQB = () => { localStorage.qb = JSON.stringify(QB); };
-function updateQbHead() { const n = ($('#qbNick')?.value || '').trim() || '?'; if ($('#qbHead')) $('#qbHead').src = monogram(n, false); }
+const HOME = { tab: 'play', target: localStorage.homeTarget || '', news: null, slide: 0, timer: null, busy: false };
+function updateQbHead() { const n = ($('#qbNick')?.value || '').trim() || '?'; if ($('#accHead2')) $('#accHead2').src = monogram(n, false); }
+const homeInst = () => S.instances.find(x => x.id === HOME.target) || null;
+const quickInst = () => S.instances.find(i => i.quick && i.mcVersion === QB.version && i.loader === (QB.loader || 'vanilla'));
+function setHomeTarget(t) { HOME.target = t; localStorage.homeTarget = t; renderPlaybar(); renderStageTitle(); }
 
-async function fillQbVersions() {
-  const sel = $('#qbVersion');
-  try {
-    const vs = await getVersions();
-    const list = vs.filter(v => v.type === 'release' || ($('#qbSnap').checked && v.type === 'snapshot'));
-    sel.innerHTML = list.map(v => `<option value="${esc(v.id)}">${esc(v.id)}${v.type === 'snapshot' ? ' (снапшот)' : ''}</option>`).join('');
-    const latest = vs.find(v => v.type === 'release');
-    sel.value = QB.version && list.some(v => v.id === QB.version) ? QB.version : (latest ? latest.id : list[0]?.id);
-    if (latest && !QB.version) sel.options[sel.selectedIndex].textContent += ' (последняя)';
-  } catch {
-    // офлайн: берём версии из уже созданных сборок
-    const own = [...new Set(S.instances.map(i => i.mcVersion))];
-    sel.innerHTML = own.length ? own.map(v => `<option>${esc(v)}</option>`).join('') : '<option value="">Нет связи с Mojang</option>';
-    if (QB.version && own.includes(QB.version)) sel.value = QB.version;
-  }
+async function ensureQbVersion() {
+  if (QB.version) return QB.version;
+  try { const vs = await getVersions(); QB.version = vs.find(v => v.type === 'release')?.id; saveQB(); } catch {}
+  return QB.version;
 }
 
-function initQuickbar() {
-  const nick = $('#qbNick'), loader = $('#qbLoader'), btn = $('#qbPlay');
-  loader.value = QB.loader || 'vanilla';
-  $('#qbSnap').checked = !!QB.snap;
-  nick.oninput = updateQbHead;
-  nick.onkeydown = e => { if (e.key === 'Enter') btn.click(); };
-  $('#qbVersion').onchange = () => { QB.version = $('#qbVersion').value; saveQB(); };
-  loader.onchange = () => { QB.loader = loader.value; saveQB(); };
-  $('#qbSnap').onchange = () => { QB.snap = $('#qbSnap').checked; saveQB(); fillQbVersions(); };
-  fillQbVersions();
+function renderPlaybar() {
+  const i = homeInst();
+  const loader = QB.loader || 'vanilla';
+  if (i) {
+    setIcon($('#pickIcon'), i);
+    $('#pickName').textContent = i.name;
+    $('#pickSub').textContent = `${i.mcVersion} · ${LOADER_NAME[i.loader]}`;
+  } else {
+    $('#pickIcon').src = 'logo.png';
+    $('#pickName').textContent = 'Быстрая игра';
+    $('#pickSub').textContent = `Minecraft ${QB.version || 'последняя'} · ${LOADER_NAME[loader]}`;
+  }
+  const run = i ? i.running : quickInst()?.running;
+  const b = $('#bigPlay');
+  b.classList.toggle('running', !!run);
+  if (HOME.busy) return;
+  b.disabled = false;
+  $('#bigPlayT').textContent = run ? 'В ИГРЕ' : 'ИГРАТЬ';
+  $('#bigPlaySub').textContent = run ? 'нажми, чтобы закрыть' : i ? `${i.mcVersion} · ${LOADER_NAME[i.loader]}` : `Minecraft ${QB.version || ''}`;
+}
+const resetQbButton = () => { HOME.busy = false; renderPlaybar(); };
 
-  btn.onclick = async () => {
-    const n = nick.value.trim();
-    if (!/^[A-Za-z0-9_]{3,16}$/.test(n)) { nick.focus(); return toast('Ник: от 3 до 16 символов, латиница, цифры и _', true); }
-    const v = $('#qbVersion').value, l = loader.value;
-    if (!v) return toast('Выбери версию', true);
-    QB.version = v; QB.loader = l; saveQB();
-    btn.disabled = true; btn.innerHTML = '<i class="ic ic-refresh"></i>Подготовка…';
-    try {
-      if (n !== S.settings.username) { S.settings = await api.call('settings:set', { username: n }); renderAccount(); }
-      let inst = S.instances.find(i => i.quick && i.mcVersion === v && i.loader === l)
-        || S.instances.find(i => !i.pack && i.mcVersion === v && i.loader === l);
-      if (!inst) {
-        inst = await api.call('inst:create', { name: `Minecraft ${v}${l !== 'vanilla' ? ' ' + LOADER_NAME[l] : ''}`, mcVersion: v, loader: l, group: 'Быстрая игра' });
-        await api.call('inst:update', inst.id, { quick: true });
+async function homePlay() {
+  if (HOME.busy) return;
+  const nick = $('#qbNick'), n = nick.value.trim();
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(n)) { nick.focus(); $('#pbNick').classList.add('shake'); setTimeout(() => $('#pbNick').classList.remove('shake'), 500); return toast('Ник: от 3 до 16 символов, латиница, цифры и _', true); }
+  if (n !== S.settings.username) { S.settings = await api.call('settings:set', { username: n }); renderAccount(); }
+  let i = homeInst();
+  if (i?.running) return api.call('inst:kill', i.id);
+  const q = !i && quickInst();
+  if (q?.running) return api.call('inst:kill', q.id);
+  HOME.busy = true;
+  const b = $('#bigPlay'); b.disabled = true; $('#bigPlayT').textContent = 'ЗАПУСК…'; $('#bigPlaySub').textContent = 'подготовка файлов';
+  try {
+    if (!i) {
+      const v = await ensureQbVersion(), l = QB.loader || 'vanilla';
+      if (!v) throw new Error('Нет списка версий: проверь интернет');
+      i = quickInst() || S.instances.find(x => !x.pack && x.mcVersion === v && x.loader === l);
+      if (!i) {
+        i = await api.call('inst:create', { name: `Minecraft ${v}${l !== 'vanilla' ? ' ' + LOADER_NAME[l] : ''}`, mcVersion: v, loader: l, group: 'Быстрая игра' });
+        await api.call('inst:update', i.id, { quick: true });
       }
-      S.selected = inst.id; await loadInstances();
-      await launchInst(inst.id);
-    } catch (e) { toast(e.message, true); }
-    finally { resetQbButton(); }
+      await loadInstances();
+    }
+    S.selected = i.id;
+    await launchInst(i.id);
+  } catch (e) { toast(e.message, true); }
+  finally { resetQbButton(); }
+}
+
+// выбор сборки: всплывающий список над кнопкой
+async function openPicker() {
+  $$('.pickpop').forEach(m => m.remove());
+  const list = S.instances.slice().sort(byRecent);
+  const m = el(`<div class="pickpop">
+      <div class="pp-quick ${!homeInst() ? 'on' : ''}">
+        <div class="pp-qh"><img src="logo.png" alt=""><div><b>Быстрая игра</b><span>Чистый Minecraft или с загрузчиком, без настройки</span></div></div>
+        <div class="pp-qrow"><select id="ppVer"><option>Загрузка…</option></select><select id="ppLoader">${['vanilla', 'fabric', 'quilt', 'forge', 'neoforge'].map(l => `<option value="${l}">${LOADER_NAME[l]}</option>`).join('')}</select>
+        <label class="chk"><input type="checkbox" id="ppSnap"> снапшоты</label><button class="btn primary sm" id="ppUse">Выбрать</button></div>
+      </div>
+      <div class="pp-label">Мои сборки</div>
+      <div class="pp-list">${list.map(i => `<button class="pp-item ${HOME.target === i.id ? 'on' : ''}" data-id="${esc(i.id)}"><img alt=""><span><b>${esc(i.name)}</b><small>${esc(i.mcVersion)} · ${LOADER_NAME[i.loader]}${i.lastPlayed ? ' · ' + timeAgo(i.lastPlayed) : ''}</small></span>${i.running ? '<em class="dot-live"></em>' : ''}${HOME.target === i.id ? '<i class="ic ic-check"></i>' : ''}</button>`).join('') || '<div class="pp-empty">Сборок пока нет</div>'}</div>
+      <button class="pp-new" id="ppNew"><i class="ic ic-plus"></i>Новая сборка</button>
+    </div>`);
+  document.body.appendChild(m);
+  $$('.pp-item', m).forEach(b => setIcon($('img', b), S.instances.find(x => x.id === b.dataset.id)));
+  const r = $('#pick').getBoundingClientRect();
+  m.style.left = `${r.left}px`; m.style.bottom = `${window.innerHeight - r.top + 8}px`;
+  m.style.maxHeight = `${Math.max(260, r.top - 20)}px`;
+  $('#ppLoader', m).value = QB.loader || 'vanilla';
+  $('#ppSnap', m).checked = !!QB.snap;
+  const fill = async () => {
+    try {
+      const vs = await getVersions();
+      const ls = vs.filter(v => v.type === 'release' || ($('#ppSnap', m).checked && v.type === 'snapshot'));
+      $('#ppVer', m).innerHTML = ls.map(v => `<option value="${esc(v.id)}">${esc(v.id)}${v.type === 'snapshot' ? ' (снапшот)' : ''}</option>`).join('');
+      $('#ppVer', m).value = QB.version && ls.some(v => v.id === QB.version) ? QB.version : ls[0]?.id;
+    } catch { $('#ppVer', m).innerHTML = [...new Set(S.instances.map(i => i.mcVersion))].map(v => `<option>${esc(v)}</option>`).join('') || '<option value="">Нет связи</option>'; }
+  };
+  fill();
+  $('#ppSnap', m).onchange = fill;
+  $('#ppUse', m).onclick = () => { QB.version = $('#ppVer', m).value; QB.loader = $('#ppLoader', m).value; QB.snap = $('#ppSnap', m).checked; saveQB(); setHomeTarget(''); close(); };
+  $('#ppNew', m).onclick = () => { close(); openCreate(); };
+  m.onclick = e => { const b = e.target.closest('.pp-item'); if (b) { setHomeTarget(b.dataset.id); close(); } };
+  const off = e => { if (!m.contains(e.target) && !$('#pick').contains(e.target)) close(); };
+  function close() { m.classList.add('out'); setTimeout(() => m.remove(), 160); document.removeEventListener('mousedown', off); }
+  setTimeout(() => document.addEventListener('mousedown', off), 0);
+}
+
+function renderStageTitle() {
+  const t = $('#stageTitle'); if (!t) return;
+  const i = homeInst();
+  t.innerHTML = i
+    ? `<img class="st-icon" alt=""><h1>${esc(i.name)}</h1><div class="st-meta"><span class="pill">Minecraft ${esc(i.mcVersion)}</span><span class="pill">${LOADER_NAME[i.loader]}</span>${modsCount(i) ? `<span class="pill">${modsCount(i)} модов</span>` : ''}${i.playTime ? `<span class="pill ghost">в игре ${fmtTime(i.playTime)}</span>` : ''}</div>`
+    : `<div class="st-kicker">Java Edition</div><h1 class="st-big">MINECRAFT</h1><div class="st-meta"><span class="pill">${esc(QB.version || 'последняя версия')}</span><span class="pill">${LOADER_NAME[QB.loader || 'vanilla']}</span></div>`;
+  if (i) setIcon($('.st-icon', t), i);
+  t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');
+}
+
+async function loadNews() {
+  if (HOME.news) return HOME.news;
+  try { HOME.news = await api.call('news:get'); } catch { HOME.news = { news: [], patches: [] }; }
+  return HOME.news;
+}
+async function renderStage() {
+  const d = await loadNews();
+  const withImg = d.news.filter(n => n.image);
+  const slides = withImg.filter(n => /Java/.test(n.category)).concat(withImg.filter(n => !/Java/.test(n.category))).slice(0, 5);
+  const bg = $('#stageBg');
+  if (!bg.dataset.ready) {
+    bg.dataset.ready = '1';
+    bg.innerHTML = slides.length ? slides.map((n, k) => `<img class="stage-img ${k === 0 ? 'on' : ''}" src="${esc(remoteImg(n.image))}" alt="">`).join('') : '<div class="stage-fallback"></div>';
+    $('#stageDots').innerHTML = slides.length > 1 ? slides.map((_, k) => `<button data-k="${k}" class="${k === 0 ? 'on' : ''}"></button>`).join('') : '';
+    $('#stageDots').onclick = e => { const b = e.target.closest('[data-k]'); if (b) showSlide(+b.dataset.k); };
+    HOME.slides = slides;
+    showSlide(0);
+  }
+  clearInterval(HOME.timer);
+  if (slides.length > 1) HOME.timer = setInterval(() => { if (!document.body.classList.contains('idle') && NAV.page === 'home' && HOME.tab === 'play') showSlide((HOME.slide + 1) % slides.length); }, 8000);
+  renderStrip(d);
+}
+function showSlide(k) {
+  HOME.slide = k;
+  $$('#stageBg .stage-img').forEach((im, j) => im.classList.toggle('on', j === k));
+  $$('#stageDots button').forEach((b, j) => b.classList.toggle('on', j === k));
+  const n = HOME.slides?.[k], sn = $('#stageNews');
+  if (!n) { sn.hidden = true; return; }
+  sn.hidden = false;
+  sn.innerHTML = `<span class="sn-tag">${esc(n.category.includes('Java') ? 'Новости Java' : 'Новости')}</span><b>${esc(n.title)}</b><i class="ic ic-chevr"></i>`;
+  sn.onclick = () => n.link ? api.call('open:url', n.link) : showHomeTab('news');
+  sn.classList.remove('in'); void sn.offsetWidth; sn.classList.add('in');
+}
+function newsDate(d) { try { return new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }); } catch { return d; } }
+function renderStrip(d) {
+  const box = $('#newsStrip');
+  const items = d.news.slice(0, 12);
+  box.innerHTML = items.length ? items.map((n, k) => `<button class="ncard" style="--i:${k}" data-k="${k}"><img src="${esc(remoteImg(n.card || n.image))}" alt="" loading="lazy"><span><b>${esc(n.title)}</b><small>${esc(newsDate(n.date))}</small></span></button>`).join('')
+    : '<div class="strip-empty">Новости не загрузились. Проверь интернет.</div>';
+  box.onclick = e => { const b = e.target.closest('.ncard'); if (b) { const n = items[+b.dataset.k]; n.link ? api.call('open:url', n.link) : showHomeTab('news'); } };
+}
+$('#stripL').onclick = () => $('#newsStrip').scrollBy({ left: -560, behavior: 'smooth' });
+$('#stripR').onclick = () => $('#newsStrip').scrollBy({ left: 560, behavior: 'smooth' });
+
+// вкладки главной
+function moveInk() {
+  const on = $('#homeTabs button.on'), ink = $('#htInk');
+  if (on && ink) { ink.style.width = on.offsetWidth + 'px'; ink.style.transform = `translateX(${on.offsetLeft}px)`; }
+}
+async function showHomeTab(t) {
+  HOME.tab = t;
+  $$('#homeTabs button').forEach(b => b.classList.toggle('on', b.dataset.ht === t));
+  $$('.ht-pane').forEach(p => p.classList.toggle('on', p.dataset.ht === t));
+  moveInk();
+  if (t === 'news') renderNewsGrid();
+  if (t === 'patch') renderPatches();
+  if (t === 'shots') renderShotsAll();
+}
+$('#homeTabs').onclick = e => { const b = e.target.closest('[data-ht]'); if (b) showHomeTab(b.dataset.ht); };
+
+async function renderNewsGrid() {
+  const box = $('#newsGrid');
+  if (!box.children.length) box.innerHTML = Array.from({ length: 6 }, () => '<div class="nbig skel"></div>').join('');
+  const d = await loadNews();
+  box.innerHTML = d.news.map((n, k) => `<article class="nbig" style="--i:${k}"><div class="nb-img"><img src="${esc(remoteImg(n.image || n.card))}" alt="" loading="lazy"></div><div class="nb-b"><span class="nb-tag">${esc(n.category)} · ${esc(newsDate(n.date))}</span><h3>${esc(n.title)}</h3><p>${esc(n.text || '')}</p>${n.link ? `<button class="link" data-l="${esc(n.link)}">Читать на minecraft.net</button>` : ''}</div></article>`).join('') || '<div class="empty"><b>Новостей нет</b>Не удалось загрузить. Проверь интернет.</div>';
+  box.onclick = e => { const l = e.target.closest('[data-l]'); if (l) api.call('open:url', l.dataset.l); };
+}
+
+let patchSel = null;
+async function renderPatches() {
+  const d = await loadNews();
+  const list = $('#patchList');
+  list.innerHTML = d.patches.map(p => `<button class="pl-item ${p.type}" data-id="${esc(p.id)}"><img src="${esc(remoteImg(p.image))}" alt="" loading="lazy"><span><b>${esc(p.version)}</b><small>${p.type === 'release' ? 'Релиз' : 'Снапшот'} · ${esc(newsDate(p.date))}</small></span></button>`).join('') || '<div class="empty">Не удалось загрузить</div>';
+  list.onclick = e => { const b = e.target.closest('.pl-item'); if (b) openPatch(d.patches.find(p => p.id === b.dataset.id)); };
+  const first = d.patches.find(p => p.id === patchSel) || d.patches.find(p => p.type === 'release') || d.patches[0];
+  if (first) openPatch(first);
+}
+async function openPatch(p) {
+  patchSel = p.id;
+  $$('.pl-item').forEach(b => b.classList.toggle('on', b.dataset.id === p.id));
+  const art = $('#patchArt');
+  art.innerHTML = `<div class="pa-hero"><img src="${esc(remoteImg(p.image))}" alt=""><div><span class="pill">${p.type === 'release' ? 'Релиз' : 'Снапшот'}</span><h2>${esc(p.title)}</h2><span class="muted">${esc(newsDate(p.date))}</span><div class="row" style="margin-top:12px"><button class="btn primary" id="paPlay"><i class="ic ic-play"></i>Играть в ${esc(p.version)}</button></div></div></div><div class="pa-body desc-like"><div class="pd-skel"><div></div><div></div><div></div></div></div>`;
+  $('#paPlay').onclick = () => { QB.version = p.version; QB.loader = 'vanilla'; QB.snap = p.type !== 'release'; saveQB(); setHomeTarget(''); showHomeTab('play'); homePlay(); };
+  try {
+    const body = await api.call('news:patch', p.path);
+    if (patchSel !== p.id) return;
+    $('.pa-body', art).innerHTML = renderDescription(body, true);
+  } catch (e) { $('.pa-body', art).innerHTML = `<div class="empty">Не удалось загрузить: ${esc(e.message)}</div>`; }
+  art.scrollTop = 0;
+}
+
+async function renderShotsAll() {
+  const box = $('#shotsAll');
+  const all = await api.call('shots:all').catch(() => []);
+  const f = $('#shotsFilter');
+  const names = [...new Map(all.map(s => [s.inst, s.instName])).entries()];
+  const cur = f.value;
+  f.innerHTML = `<option value="">Все сборки</option>` + names.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('');
+  f.value = names.some(([id]) => id === cur) ? cur : '';
+  const list = all.filter(s => !f.value || s.inst === f.value);
+  $('#shotsCount').textContent = list.length ? `${list.length} скриншотов` : '';
+  box.innerHTML = list.map((s, k) => `<figure class="shot" style="--i:${Math.min(k, 20)}" data-k="${k}"><img src="${esc(s.url)}" alt="" loading="lazy"><figcaption><span>${esc(s.instName)} · ${esc(agoFine(s.mtime))}</span><span class="shot-acts"><button data-a="copy" title="Скопировать картинку"><i class="ic ic-copy"></i></button><button data-a="reveal" title="Показать в папке"><i class="ic ic-folder"></i></button><button data-a="del" title="Удалить"><i class="ic ic-trash"></i></button></span></figcaption></figure>`).join('')
+    || '<div class="empty big"><b>Скриншотов пока нет</b>В игре скриншот делается клавишей F2, и он сразу появится здесь.</div>';
+  f.onchange = renderShotsAll;
+  box.onclick = async e => {
+    const fig = e.target.closest('.shot'); if (!fig) return;
+    const s = list[+fig.dataset.k];
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (a === 'copy') { await safe(() => api.call('shots:copy', s.path)); toast('Скриншот скопирован, можно вставить в чат'); }
+    else if (a === 'reveal') api.call('shots:reveal', s.path);
+    else if (a === 'del') { if (await confirmBox('Удалить скриншот? Он попадёт в корзину.')) { await safe(() => api.call('shots:delete', s.path)); renderShotsAll(); } }
+    else lightbox(list.map(x => x.url), +fig.dataset.k);
   };
 }
-function resetQbButton() {
-  const btn = $('#qbPlay');
-  const anyRunning = S.instances.some(i => i.running);
-  btn.disabled = false;
-  btn.innerHTML = `<i class="ic ic-play"></i>${anyRunning ? 'ИГРА ЗАПУЩЕНА' : 'ИГРАТЬ'}`;
+
+function initHome() {
+  const nick = $('#qbNick');
+  nick.oninput = updateQbHead;
+  nick.onkeydown = e => { if (e.key === 'Enter') homePlay(); };
+  nick.onblur = async () => { const n = nick.value.trim(); if (/^[A-Za-z0-9_]{3,16}$/.test(n) && n !== S.settings.username) { S.settings = await api.call('settings:set', { username: n }); renderAccount(); } };
+  $('#bigPlay').onclick = homePlay;
+  $('#pick').onclick = openPicker;
+  ensureQbVersion().then(() => { renderPlaybar(); renderStageTitle(); });
+  window.addEventListener('resize', moveInk);
 }
 
 function openSettings(focusNick = false) {
@@ -209,43 +388,10 @@ function renderSidebarRecent() {
 }
 
 // Главная
-let homePopularLoaded = false;
 function renderHome() {
-  const hero = $('#homeHero');
-  const last = S.instances.slice().sort(byRecent)[0];
-  if (!last) {
-    hero.className = 'home-hero welcome';
-    hero.innerHTML = `<div class="hh-body"><div class="hh-label">Добро пожаловать</div><h1>Собери свою игру</h1><p>Выбери готовый модпак, опиши помощнику, во что хочешь играть, или просто нажми «Играть» в быстрой игре ниже.</p>
-      <div class="hh-btns"><button class="btn primary lg" data-go="top"><i class="ic ic-flame"></i>Популярные модпаки</button><button class="btn lg" data-go="ai"><img class="btn-mascot" src="mascot.png" alt="">Помощник</button></div></div>`;
-  } else {
-    hero.className = 'home-hero';
-    hero.innerHTML = `<img class="hh-bg" alt=""><div class="hh-shade"></div>
-      <div class="hh-body"><div class="hh-label">${last.lastPlayed ? 'Продолжить игру' : 'Твоя сборка'}</div>
-        <div class="hh-title"><img class="hh-icon" alt=""><div><h1>${esc(last.name)}</h1><div class="hh-meta"><span class="pill">${esc(last.mcVersion)}</span><span class="pill">${LOADER_NAME[last.loader]}</span>${modsCount(last) ? `<span class="pill">${modsCount(last)} модов</span>` : ''}<span class="muted">${last.playTime ? 'В игре ' + fmtTime(last.playTime) : 'Ещё не запускалась'}</span></div></div></div>
-        <div class="hh-btns">${last.running ? '<button class="btn danger lg" data-kill><i class="ic ic-stop"></i>Закрыть игру</button>' : '<button class="btn primary lg" data-play><i class="ic ic-play"></i>Играть</button>'}<button class="btn glass lg" data-open>Открыть сборку</button></div></div>`;
-    setIcon($('.hh-bg', hero), last); setIcon($('.hh-icon', hero), last);
-    const p = $('[data-play]', hero); if (p) p.onclick = () => launchInst(last.id);
-    const k = $('[data-kill]', hero); if (k) k.onclick = () => api.call('inst:kill', last.id);
-    $('[data-open]', hero).onclick = () => go('instance', { id: last.id });
-  }
-  const rec = $('#homeRecent');
-  rec.innerHTML = '';
-  const list = S.instances.slice().sort(byRecent).slice(0, 8);
-  list.forEach(i => rec.appendChild(instCard(i)));
-  const add = el('<div class="icard add"><div class="ic-add"><i class="ic ic-plus"></i></div><b>Новая сборка</b><span class="muted">Версия, модпак или код друга</span></div>');
-  add.onclick = () => openCreate();
-  rec.appendChild(add);
-  if (!homePopularLoaded) loadHomePopular();
-}
-async function loadHomePopular() {
-  homePopularLoaded = true;
-  const box = $('#homePopular');
-  box.innerHTML = Array.from({ length: 4 }, () => '<div class="tcard skel"><div class="tc-ban"></div><div class="tc-b"><div></div><div></div></div></div>').join('');
-  try {
-    const r = await api.call('mr:search', { type: 'modpack', sort: 'follows', limit: 8, loaders: PACK_LOADERS });
-    box.innerHTML = '';
-    r.hits.forEach((h, k) => box.appendChild(topCard(h, k + 1)));
-  } catch (e) { box.innerHTML = `<div class="empty"><b>Нет связи с Modrinth</b>${esc(e.message)}</div>`; homePopularLoaded = false; }
+  if (!homeInst() && HOME.target && S.instances.length) HOME.target = '';
+  renderPlaybar(); renderStageTitle(); renderStage();
+  requestAnimationFrame(moveInk);
 }
 
 // Мои сборки
@@ -379,7 +525,7 @@ async function paneOverview({ pane, alive }, i) {
       <button class="ov-act" data-o="friend"><i class="ic ic-userplus"></i><b>Играть с другом</b><span>Через интернет, без настройки роутера</span></button>
       <button class="ov-act" data-o="download"><i class="ic ic-download"></i><b>Скачать моды</b><span>Каталог Modrinth под эту версию</span></button>
       <button class="ov-act" data-o="optimize"><i class="ic ic-bolt"></i><b>Оптимизировать</b><span>Моды на FPS в один клик</span></button>
-      <button class="ov-act" data-o="share"><i class="ic ic-share"></i><b>Поделиться с другом</b><span>Код сборки или файл .mrpack</span></button>
+      <button class="ov-act" data-o="updates"><i class="ic ic-refresh"></i><b>Обновить моды</b><span>Свежие версии с Modrinth в один клик</span></button>
     </div>
     <div class="sec-h small"><h3>Последние добавленные моды</h3><button class="link" data-o="mods">Все моды</button></div>
     <div class="ov-mods" id="ovList"></div>`;
@@ -387,6 +533,7 @@ async function paneOverview({ pane, alive }, i) {
     const o = e.target.closest('[data-o]')?.dataset.o; if (!o) return;
     if (o === 'download') openDownloader(i, 'mod', () => showInstTab('overview'));
     if (o === 'friend') openFriend(i);
+    if (o === 'updates') openModUpdates(i, () => showInstTab('overview'));
     if (o === 'copyhost') copyHost(i, false);
     if (o === 'invitehost') copyHost(i, true);
     if (o === 'optimize') optimizeInst(i);
@@ -666,6 +813,7 @@ async function paneFiles({ pane, alive, refresh }, i, folder) {
       <div class="actions">
         <button class="btn accent" data-a="find"><i class="ic ic-download"></i>${cfg.find}</button>
         <button class="btn" data-a="add"><i class="ic ic-plus"></i>${cfg.add}</button>
+        ${folder === 'mods' ? `<button class="btn" data-a="updates"><i class="ic ic-refresh"></i>Обновить моды</button>` : ''}
         ${cfg.toggle ? `<button class="btn" data-a="on"><i class="ic ic-check"></i>Включить</button><button class="btn" data-a="off"><i class="ic ic-x"></i>Выключить</button>` : ''}
         <button class="btn danger" data-a="del"><i class="ic ic-trash"></i>Удалить</button>
         <div style="height:8px"></div>
@@ -703,6 +851,7 @@ async function paneFiles({ pane, alive, refresh }, i, folder) {
   };
   $('.actions', pane).onclick = async e => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+    if (a === 'updates') return openModUpdates(i, refresh);
     const chosen = [...sel];
     if (a === 'find') return openDownloader(i, cfg.type, refresh);
     if (a === 'add') { const r = await safe(() => api.call('inst:addLocal', i.id, folder)); if (r?.length) { toast('Добавлено: ' + r.join(', ')); refresh(); } }
@@ -727,6 +876,31 @@ async function paneShots({ pane, alive }, i) {
   if (!alive()) return;
   $('#shots', pane).innerHTML = files.filter(f => f.icon).reverse().map(f => `<img src="${esc(f.icon)}" title="${esc(f.name)}">`).join('') || '<div class="empty">Скриншотов пока нет. В игре они делаются на F2.</div>';
   $('#shots', pane).ondblclick = () => api.call('inst:open', i.id, 'screenshots');
+}
+
+// Обновление модов одной кнопкой
+async function openModUpdates(i, onDone) {
+  const m = dialog({ title: `Обновления модов · ${i.name}`, body: `<div class="upd-list"><div class="empty"><span class="spin"></span><br><br>Проверяю моды на Modrinth…</div></div>`, footer: `<span class="grow"></span><button class="btn" data-c>Закрыть</button><button class="btn primary" data-go3 disabled><i class="ic ic-download"></i>Обновить все</button>` });
+  $('[data-c]', m.root).onclick = m.close;
+  let list = [];
+  try { list = await api.call('inst:checkUpdates', i.id); }
+  catch (e) { $('.upd-list', m.root).innerHTML = `<div class="empty"><b>Не удалось проверить</b>${esc(e.message)}</div>`; return; }
+  const box = $('.upd-list', m.root);
+  if (!list.length) { box.innerHTML = '<div class="empty"><div class="ok-big"><i class="ic ic-check"></i></div><b>Все моды свежие</b>Обновлений под Minecraft ' + esc(i.mcVersion) + ' нет.</div>'; return; }
+  box.innerHTML = `<div class="hint-text">Найдено обновлений: ${list.length}. Сними галочку с тех, что не нужно трогать.</div>` + list.map((u, k) => `<label class="upd-row" style="--i:${k}"><input type="checkbox" checked data-k="${k}"><img alt="" data-icon="${esc(u.icon || '')}" data-name="${esc(u.title || u.file)}"><span class="grow"><b>${esc(u.title || u.file)}</b><small>${esc(u.from)} <i class="ic ic-chevr"></i> <em>${esc(u.to)}</em></small></span></label>`).join('');
+  $$('img[data-name]', box).forEach(img => { imgFallback(img, img.dataset.name); img.src = iconSrc(img.dataset.icon, img.dataset.name); });
+  const go3 = $('[data-go3]', m.root); go3.disabled = false;
+  go3.onclick = async () => {
+    const pick = $$('input[data-k]', box).filter(c => c.checked).map(c => list[+c.dataset.k]);
+    if (!pick.length) return toast('Ничего не выбрано', true);
+    go3.disabled = true; go3.innerHTML = '<span class="spin"></span>Обновляю…';
+    try {
+      const r = await api.call('inst:applyUpdates', i.id, pick);
+      progress(null); m.close();
+      toast(r.failed.length ? `Обновлено ${r.done}, не получилось: ${r.failed.join(', ')}` : `Обновлено модов: ${r.done}`, !!r.failed.length);
+      onDone?.();
+    } catch (e) { progress(null); toast(e.message, true); go3.disabled = false; go3.innerHTML = '<i class="ic ic-download"></i>Обновить все'; }
+  };
 }
 
 // Окно загрузки модов поверх редактора
@@ -993,14 +1167,32 @@ const VIEW_OF = { home: 'view-home', library: 'view-library', instance: 'view-in
 let currentTab = 'home';
 let CAT_TAB = 'mod';
 
-function go(page, arg = null, { back = false } = {}) {
+// плавная смена страниц: браузер сам делает перекрёстное затухание (View Transitions)
+function go(page, arg = null, opt = {}) {
+  const run = () => goNow(page, arg, opt);
+  const calm = document.body.classList.contains('idle') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (document.startViewTransition && !calm && booted && (NAV.page !== page || page === 'instance')) document.startViewTransition(run);
+  else run();
+}
+let booted = false;
+function moveSbInd() {
+  const b = $('#tabs button.active'), ind = $('#sbInd');
+  if (!ind) return;
+  if (!b) { ind.style.opacity = 0; return; }
+  ind.style.opacity = 1;
+  ind.style.transform = `translateY(${b.offsetTop}px)`;
+  ind.style.height = b.offsetHeight + 'px';
+}
+function goNow(page, arg = null, { back = false } = {}) {
   if (!back && NAV.page && !(NAV.page === page && JSON.stringify(NAV.arg) === JSON.stringify(arg))) NAV.history.push({ page: NAV.page, arg: NAV.arg });
   if (NAV.history.length > 30) NAV.history.shift();
   NAV.page = page; NAV.arg = arg ? { ...arg } : null; currentTab = page;
+  document.body.dataset.page = page;
   consoleSink = null;
   $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  moveSbInd();
   $$('.view').forEach(v => v.classList.toggle('active', v.id === VIEW_OF[page]));
-  $('#tbTitle').textContent = PAGE_TITLES[page] || '';
+  $('#tbTitle').textContent = page === 'home' ? '' : PAGE_TITLES[page] || '';
   $('#tbBack').hidden = page !== 'instance';
   renderSidebarRecent();
   if (page === 'home') renderHome();
@@ -1748,8 +1940,22 @@ document.addEventListener('keydown', e => {
   renderAccount();
   await loadInstances();
   go('home', null, { back: true });
-  initQuickbar();
+  setTimeout(() => { booted = true; document.body.classList.add('ready'); }, 50);
+  initHome();
   api.call('friends:get').then(onFriends).catch(() => {});
   setTimeout(checkClipboard, 1200);
   if (S.settings.username === 'Player') setTimeout(() => $('#qbNick').focus(), 200);
 })();
+
+// волна от нажатия на кнопки
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('.btn, .bigplay, .sb-nav button, .ov-act, .pick');
+  if (!b || b.disabled || document.body.classList.contains('idle')) return;
+  const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2;
+  const w = document.createElement('span');
+  w.className = 'ripple';
+  w.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+  b.appendChild(w);
+  setTimeout(() => w.remove(), 650);
+});
+window.addEventListener('resize', moveSbInd);

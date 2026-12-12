@@ -12,6 +12,7 @@
     <aside class="sidebar">
       <div class="sb-brand"><img src="logo.png" alt="" /><span>OneLauncher</span></div>
       <nav class="sb-nav" id="tabs">
+        <span class="sb-ind" id="sbInd"></span>
         <button data-page="home" class="active"><i class="ic ic-home"></i><span>Главная</span></button>
         <button data-page="library"><i class="ic ic-grid"></i><span>Мои сборки</span><em id="libCount"></em></button>
         <button data-page="browse"><i class="ic ic-compass"></i><span>Каталог</span></button>
@@ -39,27 +40,59 @@
 
       <main id="views">
         <!-- Главная -->
-        <section class="view active" id="view-home">
-          <div class="scroll">
-            <div class="home-hero" id="homeHero"></div>
-            <div class="quick card" id="quickCard">
-              <div class="quick-h"><b>Быстрая игра</b><span class="muted">Выбери версию, лаунчер сам всё скачает</span></div>
-              <div class="quickbar">
-                <label class="qb-nick" title="Ник в игре"><img id="qbHead" alt="" /><input type="text" id="qbNick" maxlength="16" placeholder="Твой ник" spellcheck="false" /></label>
-                <select id="qbVersion" class="qb-ver"><option>Загрузка…</option></select>
-                <select id="qbLoader"><option value="vanilla">Без модов</option><option value="fabric">Fabric</option><option value="quilt">Quilt</option><option value="forge">Forge</option><option value="neoforge">NeoForge</option></select>
-                <label class="chk muted"><input type="checkbox" id="qbSnap" /> снапшоты</label>
-                <button class="qb-play" id="qbPlay"><i class="ic ic-play"></i>Играть</button>
-              </div>
+        <section class="view" id="view-home">
+          <div class="home">
+            <div class="home-head">
+              <div class="hh-kicker">OneLauncher · Minecraft: Java Edition</div>
+              <nav class="home-tabs" id="homeTabs">
+                <button data-ht="play" class="on">Играть</button>
+                <button data-ht="news">Новости</button>
+                <button data-ht="patch">Обновления игры</button>
+                <button data-ht="shots">Скриншоты</button>
+                <span class="ht-ink" id="htInk"></span>
+              </nav>
             </div>
-            <div class="sec-h"><h2>Недавние сборки</h2><button class="link" data-go="library">Все сборки</button></div>
-            <div class="h-row" id="homeRecent"></div>
-            <div class="sec-h"><h2>Популярные модпаки</h2><button class="link" data-go="top">Смотреть все</button></div>
-            <div class="h-row" id="homePopular"></div>
+            <div class="home-body">
+              <div class="ht-pane on" data-ht="play">
+                <div class="stage" id="stage">
+                  <div class="stage-bg" id="stageBg"></div>
+                  <div class="stage-shade"></div>
+                  <div class="stage-title" id="stageTitle"></div>
+                  <button class="stage-news" id="stageNews" hidden></button>
+                  <div class="stage-dots" id="stageDots"></div>
+                </div>
+                <div class="playbar">
+                  <button class="pick" id="pick" title="Выбрать сборку">
+                    <img id="pickIcon" alt="" />
+                    <span class="pick-t"><b id="pickName">…</b><small id="pickSub"></small></span>
+                    <i class="ic ic-chevd"></i>
+                  </button>
+                  <button class="bigplay" id="bigPlay"><span id="bigPlayT">ИГРАТЬ</span><small id="bigPlaySub"></small></button>
+                  <div class="pb-nick" id="pbNick" title="Ник в игре">
+                    <img id="accHead2" alt="" />
+                    <input type="text" id="qbNick" maxlength="16" spellcheck="false" placeholder="Ник" />
+                  </div>
+                </div>
+                <div class="strip-wrap">
+                  <button class="strip-nav l" id="stripL" title="Назад"><i class="ic ic-chevl"></i></button>
+                  <div class="strip" id="newsStrip"></div>
+                  <button class="strip-nav r" id="stripR" title="Вперёд"><i class="ic ic-chevr"></i></button>
+                </div>
+              </div>
+              <div class="ht-pane" data-ht="news"><div class="scroll"><div class="news-grid" id="newsGrid"></div></div></div>
+              <div class="ht-pane" data-ht="patch">
+                <div class="patch">
+                  <div class="patch-list" id="patchList"></div>
+                  <article class="patch-art" id="patchArt"></article>
+                </div>
+              </div>
+              <div class="ht-pane" data-ht="shots"><div class="scroll"><div class="shots-bar"><b id="shotsCount"></b><span class="grow"></span><select id="shotsFilter"></select></div><div class="shots-all" id="shotsAll"></div></div></div>
+            </div>
           </div>
         </section>
 
-        <!-- Мои сборки -->
+        
+<!-- Мои сборки -->
         <section class="view" id="view-library">
           <div class="scroll">
             <div class="lib-bar">

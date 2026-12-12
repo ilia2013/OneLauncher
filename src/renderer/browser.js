@@ -71,6 +71,7 @@
   const hexColor = c => typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : '#2a3947';
   const fmtDate = iso => new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
 
+  window.lightbox = lightbox;
   function lightbox(urls, start) {
     let i = start;
     const o = document.createElement('div');

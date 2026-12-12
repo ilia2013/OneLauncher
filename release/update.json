@@ -1,9 +1,9 @@
 {
-  "version": "1.4.1",
+  "version": "2.0.0",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "bf832ae8c81bf9b03f8c628b575945de8b57ec88a12e34214a091ec1c4a85704",
+  "sha256": "a6b241281c12bf87ebb681168e6c39fca3d94d1ff1866d43771809ef2adc28a2",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Помощник понимает твои слова: разбирает каждый кусок запроса, понимает «без» и «не надо», ищет моды по тому, что ты написал"
+  "notes": "OneLauncher 2.0: новая главная как в официальном лаунчере, новости и патчноуты Minecraft, обновление модов в один клик, все скриншоты в одном месте, плавные анимации"
 }

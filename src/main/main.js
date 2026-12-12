@@ -14,6 +14,7 @@ const agent = lazy('./agent');
 const share = lazy('./share');
 const doctor = lazy('./doctor');
 const friends = require('./friends');
+const extras = require('./extras');
 const lastStart = new Map(); // id -> время последнего запуска, чтобы найти свежий отчёт о краше
 
 // Пути и настройки
@@ -27,6 +28,7 @@ const SETTINGS_FILE = path.join(ROOT, 'settings.json');
 const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5', autoFix: false };
 const readJSON = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } };
 const writeJSON = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
+extras.init(ROOT, readJSON, writeJSON);
 // ключ CurseForge по умолчанию (свой ключ из настроек важнее)
 const BUILTIN_CF_KEY = '$2a$10$BenzcYd03klQgCrYJE3jnOLAByKLORUoeyKS/jAVHNfEQmsk/R7A6';
 const getSettings = () => ({ ...DEFAULTS, ...readJSON(SETTINGS_FILE, {}) });
@@ -188,6 +190,21 @@ async function launch(id, extra = {}) {
   }
   const loaderInfo = (await ensureLoader(inst)) || {};
   const custom = loaderInfo.custom;
+  // бэкап миров перед игрой
+  if (inst.autoBackup) {
+    ev('status', 'Бэкап миров…');
+    try { const n = await extras.autoBackup(id, path.join(gameDir(id), 'saves')); if (n) ev('status', `Сохранил копию миров: ${n}`); } catch {}
+  }
+  // свой скин для офлайн-ника: CustomSkinLoader берёт его из папки LocalSkin
+  const skin = extras.skinGet();
+  if (skin && skin.inGame && inst.loader !== 'vanilla') {
+    try {
+      const modsDir = path.join(gameDir(id), 'mods');
+      const has = fs.existsSync(modsDir) && fs.readdirSync(modsDir).some(f => /customskinloader/i.test(f));
+      if (!has) { ev('status', 'Ставлю мод для скина…'); await content.installProject(inst, gameDir(id), 'customskinloader', 'mod'); saveInst(inst); }
+      extras.skinApply(gameDir(id), (s.username || 'Player').trim());
+    } catch {}
+  }
 
   const ramMax = inst.ramMax || s.ramMax || autoRam();
   const { Client, Authenticator } = require('minecraft-launcher-core');
@@ -239,6 +256,7 @@ async function launch(id, extra = {}) {
     if (!running.size) friends.publish({ st: 'online', pack: null, addr: null, code: null });
     const cur = loadInst(id);
     if (cur) { cur.playTime = (cur.playTime || 0) + (Date.now() - started); cur.lastPlayed = Date.now(); saveInst(cur); }
+    try { extras.sessionAdd({ id, name: cur?.name || inst.name, start: started, end: Date.now() }); } catch {}
     let info = null;
     if (code) { try { info = analyzeCrash(gameDir(id), started); } catch {} }
     ev('closed', { code, reason: EXIT_CODES[code] || null, crash: info });
@@ -424,6 +442,40 @@ const insideInstances = f => path.resolve(f).startsWith(path.resolve(INSTANCES) 
 h('shots:copy', f => { if (!insideInstances(f)) throw new Error('Нет доступа'); clipboard.writeImage(nativeImage.createFromPath(f)); return true; });
 h('shots:reveal', f => { if (insideInstances(f)) shell.showItemInFolder(f); });
 h('shots:delete', async f => { if (!insideInstances(f)) throw new Error('Нет доступа'); await shell.trashItem(f); return true; });
+
+// ===== Скины =====
+h('skin:get', () => extras.skinGet());
+h('skin:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Выбери скин', filters: [{ name: 'Скин Minecraft', extensions: ['png'] }], properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return extras.skinGet();
+  return extras.skinFromFile(r.filePaths[0]);
+});
+h('skin:nick', async nick => {
+  const { getJSON, download } = require('./net');
+  const fetchBuf = async url => { const tmp = path.join(app.getPath('temp'), `ol-skin-${Date.now()}.png`); await download(url, tmp); const b = fs.readFileSync(tmp); fs.rmSync(tmp, { force: true }); return b; };
+  return extras.skinFromNick(String(nick).trim(), getJSON, fetchBuf);
+});
+h('skin:meta', meta => extras.skinSetMeta({ model: meta.model === 'slim' ? 'slim' : meta.model === 'classic' ? 'classic' : undefined, inGame: typeof meta.inGame === 'boolean' ? meta.inGame : undefined }));
+h('skin:clear', () => extras.skinClear());
+h('skin:file', f => { if (!/\.png$/i.test(String(f))) throw new Error('Нужен PNG-файл'); return extras.skinFromFile(String(f)); });
+
+// ===== Серверы =====
+h('servers:list', () => extras.serversList());
+h('servers:save', list => extras.serversSave(Array.isArray(list) ? list.map(x => ({ id: String(x.id), name: String(x.name || '').slice(0, 60), address: String(x.address || '').slice(0, 120), inst: x.inst || null })) : []));
+h('servers:ping', address => extras.ping(address));
+
+// ===== Бэкапы миров =====
+const savesOf = id => path.join(gameDir(id), 'saves');
+h('backup:list', id => extras.backupList(id));
+h('backup:create', async (id, world) => { await extras.backupCreate(id, savesOf(id), world, 'manual'); return extras.backupList(id); });
+h('backup:restore', async (id, file) => { if (running.has(id)) throw new Error('Закрой игру перед восстановлением'); return extras.backupRestore(id, savesOf(id), file); });
+h('backup:delete', (id, file) => { const b = extras.backupList(id).find(x => x.file === file); if (b) fs.rmSync(b.path, { force: true }); return extras.backupList(id); });
+h('backup:reveal', (id, file) => { const b = extras.backupList(id).find(x => x.file === file); if (b) shell.showItemInFolder(b.path); });
+h('saves:official', () => extras.officialSaves());
+h('saves:import', (id, src) => extras.importSave(savesOf(id), src));
+
+// ===== Статистика =====
+h('stats:get', () => ({ sessions: extras.sessions() }));
 
 h('friends:get', () => friends.snapshot());
 h('friends:add', code => friends.add(code));

@@ -1,9 +1,9 @@
 {
-  "version": "2.0.0",
+  "version": "3.0.0",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "a6b241281c12bf87ebb681168e6c39fca3d94d1ff1866d43771809ef2adc28a2",
+  "sha256": "cc80ed2b4a0c5470d6793c04c9899858c62c350f4d4cc11408a771558630c58d",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "OneLauncher 2.0: новая главная как в официальном лаунчере, новости и патчноуты Minecraft, обновление модов в один клик, все скриншоты в одном месте, плавные анимации"
+  "notes": "OneLauncher 3.0: скины с 3D-просмотром, серверы с пингом и входом в один клик, бэкапы миров, статистика игры, быстрый поиск Ctrl+K"
 }

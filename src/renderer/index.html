@@ -11,13 +11,16 @@
     <!-- боковое меню -->
     <aside class="sidebar">
       <div class="sb-brand"><img src="logo.png" alt="" /><span>OneLauncher</span></div>
+      <button class="sb-search" id="btnSearch"><i class="ic ic-search"></i><span>Поиск</span><kbd>Ctrl K</kbd></button>
       <nav class="sb-nav" id="tabs">
         <span class="sb-ind" id="sbInd"></span>
         <button data-page="home" class="active"><i class="ic ic-home"></i><span>Главная</span></button>
         <button data-page="library"><i class="ic ic-grid"></i><span>Мои сборки</span><em id="libCount"></em></button>
         <button data-page="browse"><i class="ic ic-compass"></i><span>Каталог</span></button>
         <button data-page="top"><i class="ic ic-flame"></i><span>Популярное</span></button>
+        <button data-page="servers"><i class="ic ic-globe"></i><span>Серверы</span></button>
         <button data-page="friends"><i class="ic ic-users"></i><span>Друзья</span><em id="frCount"></em></button>
+        <button data-page="skins"><i class="ic ic-shirt"></i><span>Скины</span></button>
         <button data-page="ai"><img class="sb-mascot" src="mascot.png" alt="" /><span>Помощник</span></button>
       </nav>
       <div class="sb-label">Недавние</div>
@@ -49,6 +52,7 @@
                 <button data-ht="news">Новости</button>
                 <button data-ht="patch">Обновления игры</button>
                 <button data-ht="shots">Скриншоты</button>
+                <button data-ht="stats">Статистика</button>
                 <span class="ht-ink" id="htInk"></span>
               </nav>
             </div>
@@ -86,6 +90,7 @@
                   <article class="patch-art" id="patchArt"></article>
                 </div>
               </div>
+              <div class="ht-pane" data-ht="stats"><div class="scroll"><div class="stats" id="statsPane"></div></div></div>
               <div class="ht-pane" data-ht="shots"><div class="scroll"><div class="shots-bar"><b id="shotsCount"></b><span class="grow"></span><select id="shotsFilter"></select></div><div class="shots-all" id="shotsAll"></div></div></div>
             </div>
           </div>
@@ -146,6 +151,19 @@
           </div>
         </section>
 
+        <!-- Серверы -->
+        <section class="view" id="view-servers">
+          <div class="scroll"><div class="srv-page" id="serversPage"></div></div>
+        </section>
+
+        <!-- Скины -->
+        <section class="view" id="view-skins">
+          <div class="skin-page" id="skinsPage">
+            <div class="skin-stage"><canvas id="skinCanvas"></canvas><div class="skin-ctrl" id="skinCtrl"></div></div>
+            <div class="skin-side" id="skinSide"></div>
+          </div>
+        </section>
+
         <!-- Друзья -->
         <section class="view" id="view-friends">
           <div class="scroll"><div class="fr-page" id="friendsPage"></div></div>
@@ -189,6 +207,7 @@
 
   <div id="modalRoot"></div>
   <div id="toasts"></div>
+  <script src="vendor/skinview3d.bundle.js"></script>
   <script src="icons.js"></script>
   <script src="browser.js"></script>
   <script src="app.js"></script>

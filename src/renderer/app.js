@@ -220,6 +220,7 @@ async function showHomeTab(t) {
   if (t === 'news') renderNewsGrid();
   if (t === 'patch') renderPatches();
   if (t === 'shots') renderShotsAll();
+  if (t === 'stats') renderStats();
 }
 $('#homeTabs').onclick = e => { const b = e.target.closest('[data-ht]'); if (b) showHomeTab(b.dataset.ht); };
 
@@ -814,6 +815,7 @@ async function paneFiles({ pane, alive, refresh }, i, folder) {
         <button class="btn accent" data-a="find"><i class="ic ic-download"></i>${cfg.find}</button>
         <button class="btn" data-a="add"><i class="ic ic-plus"></i>${cfg.add}</button>
         ${folder === 'mods' ? `<button class="btn" data-a="updates"><i class="ic ic-refresh"></i>Обновить моды</button>` : ''}
+        ${folder === 'saves' ? `<button class="btn" data-a="backup"><i class="ic ic-archive"></i>Бэкап мира</button><button class="btn" data-a="backups"><i class="ic ic-clock"></i>Все бэкапы</button><button class="btn" data-a="importmc"><i class="ic ic-download"></i>Из обычного Minecraft</button>` : ''}
         ${cfg.toggle ? `<button class="btn" data-a="on"><i class="ic ic-check"></i>Включить</button><button class="btn" data-a="off"><i class="ic ic-x"></i>Выключить</button>` : ''}
         <button class="btn danger" data-a="del"><i class="ic ic-trash"></i>Удалить</button>
         <div style="height:8px"></div>
@@ -852,7 +854,14 @@ async function paneFiles({ pane, alive, refresh }, i, folder) {
   $('.actions', pane).onclick = async e => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'updates') return openModUpdates(i, refresh);
+    if (a === 'backups') return openBackups(i, refresh);
+    if (a === 'importmc') return openImportSaves(i, refresh);
     const chosen = [...sel];
+    if (a === 'backup') {
+      if (!chosen.length) return toast('Выбери мир в списке', true);
+      for (const w of chosen) { setStatus(`Бэкап «${w}»…`); try { await api.call('backup:create', i.id, w); toast(`Бэкап «${w}» готов`); } catch (er) { toast(er.message, true); } }
+      setStatus('Готово'); return;
+    }
     if (a === 'find') return openDownloader(i, cfg.type, refresh);
     if (a === 'add') { const r = await safe(() => api.call('inst:addLocal', i.id, folder)); if (r?.length) { toast('Добавлено: ' + r.join(', ')); refresh(); } }
     if (a === 'open') api.call('inst:open', i.id, folder);
@@ -1162,8 +1171,8 @@ const targetInst = () => S.instances.find(i => i.id === S.target);
 
 // Навигация между страницами
 const NAV = { page: 'home', arg: null, history: [] };
-const PAGE_TITLES = { home: 'Главная', library: 'Мои сборки', browse: 'Каталог', top: 'Популярное', friends: 'Друзья', ai: 'Помощник' };
-const VIEW_OF = { home: 'view-home', library: 'view-library', instance: 'view-instance', browse: 'view-catalog', top: 'view-top', friends: 'view-friends', ai: 'view-ai' };
+const PAGE_TITLES = { home: 'Главная', library: 'Мои сборки', browse: 'Каталог', top: 'Популярное', servers: 'Серверы', friends: 'Друзья', skins: 'Скины', ai: 'Помощник' };
+const VIEW_OF = { home: 'view-home', library: 'view-library', instance: 'view-instance', browse: 'view-catalog', top: 'view-top', servers: 'view-servers', friends: 'view-friends', skins: 'view-skins', ai: 'view-ai' };
 let currentTab = 'home';
 let CAT_TAB = 'mod';
 
@@ -1202,6 +1211,8 @@ function goNow(page, arg = null, { back = false } = {}) {
   if (page === 'top') showTop();
   if (page === 'ai') showAi();
   if (page === 'friends') renderFriends();
+  if (page === 'servers') renderServers();
+  if (page === 'skins') renderSkins(); else if (SKIN.viewer) SKIN.viewer.renderPaused = true;
 }
 function goBack() { const h = NAV.history.pop(); if (h) go(h.page, h.arg, { back: true }); else go('library', null, { back: true }); }
 
@@ -1959,3 +1970,304 @@ document.addEventListener('pointerdown', e => {
   setTimeout(() => w.remove(), 650);
 });
 window.addEventListener('resize', moveSbInd);
+
+// ===================== 3.0 =====================
+
+// ---------- Скины ----------
+const SKIN = { viewer: null, data: null, anim: 'idle', rotate: true };
+// своя простая фигурка, пока игрок не выбрал скин
+function defaultSkin() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const r = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  r(0, 0, 32, 16, '#c99a73'); r(0, 0, 32, 8, '#3b2a20'); r(8, 0, 16, 8, '#3b2a20');   // голова и волосы
+  r(8, 8, 8, 8, '#c99a73'); r(8, 8, 8, 2, '#3b2a20'); r(9, 12, 2, 1, '#2b4a7a'); r(13, 12, 2, 1, '#2b4a7a');
+  r(16, 16, 24, 16, '#2ea84a'); r(40, 16, 16, 16, '#2ea84a'); r(44, 20, 4, 12, '#c99a73'); r(32, 48, 16, 16, '#2ea84a'); r(36, 52, 4, 12, '#c99a73');
+  r(0, 16, 16, 16, '#2c3e66'); r(16, 48, 16, 16, '#2c3e66'); r(0, 28, 16, 4, '#1d1f24'); r(16, 60, 16, 4, '#1d1f24');
+  return c.toDataURL();
+}
+async function renderSkins() {
+  SKIN.data = await api.call('skin:get').catch(() => null);
+  const canvas = $('#skinCanvas'), stage = canvas.parentElement;
+  if (!SKIN.viewer && window.skinview3d) {
+    try {
+      SKIN.viewer = new skinview3d.SkinViewer({ canvas, width: stage.clientWidth, height: stage.clientHeight, skin: SKIN.data?.dataUrl || defaultSkin(), model: SKIN.data?.model === 'slim' ? 'slim' : 'default' });
+      SKIN.viewer.fov = 40; SKIN.viewer.zoom = 0.85;
+      SKIN.viewer.autoRotate = SKIN.rotate; SKIN.viewer.autoRotateSpeed = 0.6;
+      SKIN.viewer.animation = new skinview3d.IdleAnimation();
+      new ResizeObserver(() => { if (SKIN.viewer && stage.clientWidth) SKIN.viewer.setSize(stage.clientWidth, stage.clientHeight); }).observe(stage);
+    } catch (e) { stage.insertAdjacentHTML('beforeend', `<div class="empty">3D-просмотр недоступен: ${esc(e.message)}</div>`); }
+  } else if (SKIN.viewer) {
+    SKIN.viewer.renderPaused = false;
+    SKIN.viewer.loadSkin(SKIN.data?.dataUrl || defaultSkin(), { model: SKIN.data?.model === 'slim' ? 'slim' : 'default' });
+  }
+  const anims = [['idle', 'Стоит'], ['walk', 'Идёт'], ['run', 'Бежит'], ['wave', 'Машет'], ['none', 'Замер']];
+  $('#skinCtrl').innerHTML = `<div class="seg">${anims.map(([k, n]) => `<button data-an="${k}" class="${SKIN.anim === k ? 'on' : ''}">${n}</button>`).join('')}</div><button class="btn icon sm-i ${SKIN.rotate ? 'on' : ''}" id="skRot" title="Вращение"><i class="ic ic-rotate"></i></button>`;
+  $('#skinCtrl').onclick = e => {
+    const b = e.target.closest('[data-an]');
+    if (b && SKIN.viewer) {
+      SKIN.anim = b.dataset.an;
+      const A = { idle: skinview3d.IdleAnimation, walk: skinview3d.WalkingAnimation, run: skinview3d.RunningAnimation, wave: skinview3d.WaveAnimation };
+      SKIN.viewer.animation = A[SKIN.anim] ? new A[SKIN.anim]() : null;
+      $$('[data-an]').forEach(x => x.classList.toggle('on', x === b));
+    }
+    if (e.target.closest('#skRot') && SKIN.viewer) { SKIN.rotate = !SKIN.rotate; SKIN.viewer.autoRotate = SKIN.rotate; $('#skRot').classList.toggle('on', SKIN.rotate); }
+  };
+  const d = SKIN.data;
+  $('#skinSide').innerHTML = `
+    <div class="card sk-card">
+      <div class="sk-h"><b>Твой скин</b><span class="pill ${d ? '' : 'ghost'}">${d ? esc(d.source || 'свой файл') : 'не выбран'}</span></div>
+      <div class="hint-text">Ник в игре: <b>${esc(S.settings.username || 'Player')}</b>. Скин подставится в сборках с Fabric, Forge, NeoForge и Quilt: лаунчер сам поставит мод CustomSkinLoader.</div>
+      <div class="sk-row"><span>Модель</span><div class="seg" id="skModel"><button data-m="classic" class="${d?.model !== 'slim' ? 'on' : ''}">Обычная</button><button data-m="slim" class="${d?.model === 'slim' ? 'on' : ''}">Тонкие руки</button></div></div>
+      <label class="sk-row chk"><span>Показывать в игре</span><input type="checkbox" id="skInGame" ${d?.inGame !== false ? 'checked' : ''} ${d ? '' : 'disabled'}></label>
+    </div>
+    <div class="card sk-card">
+      <b>Загрузить</b>
+      <button class="sk-drop" id="skPick"><i class="ic ic-upload"></i><span><b>Выбрать PNG-файл</b><small>или перетащи скин сюда · 64×64</small></span></button>
+      <div class="sk-or"><span>или возьми скин любого игрока с лицензией</span></div>
+      <div class="row nowrap"><input type="text" id="skNick" placeholder="Ник игрока, например Dream" spellcheck="false"><button class="btn primary" id="skNickGo">Взять</button></div>
+    </div>
+    ${d ? '<button class="btn ghost" id="skClear"><i class="ic ic-trash"></i>Убрать скин</button>' : ''}
+    <div class="hint-text sk-note">Сейчас скин видишь только ты: у друзей с офлайн-ником игра его не знает. На серверах со своими скинами (SkinsRestorer) ставь скин там.</div>`;
+  const side = $('#skinSide');
+  const apply = r => { SKIN.data = r; renderSkins(); };
+  $('#skPick', side).onclick = async () => { try { apply(await api.call('skin:pick')); } catch (e) { toast(e.message, true); } };
+  $('#skNickGo', side).onclick = async () => { const n = $('#skNick', side).value.trim(); const b = $('#skNickGo', side); b.disabled = true; try { apply(await api.call('skin:nick', n)); toast(`Скин ${n} загружен`); } catch (e) { toast(e.message, true); } b.disabled = false; };
+  $('#skNick', side).onkeydown = e => { if (e.key === 'Enter') $('#skNickGo', side).click(); };
+  $('#skModel', side).onclick = async e => { const b = e.target.closest('[data-m]'); if (b && SKIN.data) apply(await api.call('skin:meta', { model: b.dataset.m })); else if (b) toast('Сначала выбери скин', true); };
+  $('#skInGame', side).onchange = async e => apply(await api.call('skin:meta', { inGame: e.target.checked }));
+  const clr = $('#skClear', side); if (clr) clr.onclick = async () => apply(await api.call('skin:clear'));
+}
+// перетаскивание PNG на страницу скинов
+document.addEventListener('dragover', e => { if (NAV.page === 'skins') { e.preventDefault(); $('#skinsPage').classList.add('drag'); } });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('#skinsPage')?.classList.remove('drag'); });
+document.addEventListener('drop', async e => {
+  if (NAV.page !== 'skins') return;
+  e.preventDefault(); $('#skinsPage').classList.remove('drag');
+  const f = e.dataTransfer.files[0]; if (!f) return;
+  const p = window.api.filePath ? window.api.filePath(f) : f.path;
+  if (!p) return toast('Не удалось прочитать файл, нажми «Выбрать PNG-файл»', true);
+  try { SKIN.data = await api.call('skin:file', p); renderSkins(); } catch (er) { toast(er.message, true); }
+});
+
+// ---------- Серверы ----------
+const SRV = { list: [], status: {} };
+async function renderServers() {
+  SRV.list = await api.call('servers:list').catch(() => []);
+  drawServers();
+  pingAll();
+}
+function pingAll() { SRV.list.forEach(sv => pingServer(sv)); }
+async function pingServer(sv) {
+  SRV.status[sv.id] = { loading: true };
+  drawServerCard(sv);
+  try { SRV.status[sv.id] = await api.call('servers:ping', sv.address); }
+  catch (e) { SRV.status[sv.id] = { error: e.message }; }
+  drawServerCard(sv);
+}
+const motdHtml = parts => parts.map(p => `<span style="${p.color ? `color:${esc(p.color)};` : ''}${p.bold ? 'font-weight:700;' : ''}">${esc(p.text)}</span>`).join('').replace(/\n/g, '<br>');
+function srvInst(sv) { return S.instances.find(i => i.id === sv.inst) || homeInst() || S.instances[0] || null; }
+function drawServers() {
+  const box = $('#serversPage');
+  box.innerHTML = `
+    <div class="srv-head">
+      <div><h2>Серверы</h2><div class="hint-text">Добавь сервер, и лаунчер покажет, кто онлайн и какой пинг. «Играть» запускает сборку и сразу заходит на сервер.</div></div>
+      <button class="btn" id="srvRefresh"><i class="ic ic-refresh"></i>Обновить</button>
+    </div>
+    <div class="card srv-add"><input type="text" id="srvName" placeholder="Название (необязательно)"><input type="text" id="srvAddr" placeholder="Адрес сервера, например play.example.net" spellcheck="false"><button class="btn primary" id="srvAddBtn"><i class="ic ic-plus"></i>Добавить</button></div>
+    <div class="srv-list" id="srvList">${SRV.list.length ? SRV.list.map(sv => `<div class="srv" data-id="${esc(sv.id)}"></div>`).join('') : '<div class="empty big"><b>Серверов пока нет</b>Вставь адрес сервера выше. Учти: серверы с проверкой лицензии не пустят офлайн-ник, подойдут серверы, где вход без лицензии разрешён.</div>'}</div>`;
+  SRV.list.forEach(drawServerCard);
+  $('#srvRefresh').onclick = pingAll;
+  const add = async () => {
+    const addr = $('#srvAddr').value.trim().replace(/^.*?:\/\//, '');
+    if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(addr)) return toast('Вставь адрес сервера', true);
+    const sv = { id: String(Date.now()), name: $('#srvName').value.trim() || addr, address: addr, inst: homeInst()?.id || null };
+    SRV.list = await api.call('servers:save', [sv, ...SRV.list]);
+    drawServers(); pingServer(SRV.list[0]);
+  };
+  $('#srvAddBtn').onclick = add;
+  $('#srvAddr').onkeydown = e => { if (e.key === 'Enter') add(); };
+}
+function drawServerCard(sv) {
+  const card = $(`.srv[data-id="${CSS.escape(sv.id)}"]`); if (!card) return;
+  const st = SRV.status[sv.id] || {};
+  const inst = srvInst(sv);
+  const ver = (st.version || '').match(/\d+\.\d+(\.\d+)?/)?.[0];
+  const mismatch = st.online && ver && inst && !String(st.version).includes(inst.mcVersion);
+  const bars = st.ping == null ? 0 : st.ping < 80 ? 4 : st.ping < 150 ? 3 : st.ping < 300 ? 2 : 1;
+  const fill = st.players ? Math.min(100, (st.players.online / Math.max(1, st.players.max)) * 100) : 0;
+  card.className = `srv ${st.loading ? 'loading' : st.error ? 'off' : st.online ? 'on' : ''}`;
+  card.innerHTML = `
+    <img class="srv-ico" src="${esc(st.favicon || monogram(sv.name))}" alt="">
+    <div class="srv-main">
+      <div class="srv-t"><b>${esc(sv.name)}</b><code>${esc(sv.address)}</code></div>
+      <div class="srv-motd">${st.loading ? '<span class="muted">Опрашиваю сервер…</span>' : st.error ? `<span class="code-bad">${esc(st.error)}</span>` : motdHtml(st.motd || [])}</div>
+      <div class="srv-meta">
+        ${st.online ? `<span class="srv-pl" title="${esc((st.players.sample || []).join(', '))}"><i class="ic ic-users"></i>${st.players.online} / ${st.players.max}<em><i style="width:${fill}%"></i></em></span><span class="muted">${esc(st.version)}</span>` : ''}
+        ${mismatch ? `<span class="srv-warn">Сборка на ${esc(inst.mcVersion)}, а сервер на ${esc(ver)}</span>` : ''}
+      </div>
+    </div>
+    <div class="srv-side">
+      <span class="sig b${bars}" title="${st.ping != null ? st.ping + ' мс' : ''}"><i></i><i></i><i></i><i></i>${st.ping != null ? `<small>${st.ping} мс</small>` : ''}</span>
+      <div class="row nowrap">
+        <select class="srv-inst" title="Сборка для этого сервера">${S.instances.map(i => `<option value="${esc(i.id)}" ${inst?.id === i.id ? 'selected' : ''}>${esc(i.name)} · ${esc(i.mcVersion)}</option>`).join('')}</select>
+        <button class="btn primary" data-s="play"><i class="ic ic-play"></i>Играть</button>
+        <button class="btn icon sm-i ghost" data-s="more"><i class="ic ic-more"></i></button>
+      </div>
+    </div>`;
+  $('.srv-inst', card).onchange = async e => { sv.inst = e.target.value; SRV.list = await api.call('servers:save', SRV.list.map(x => (x.id === sv.id ? sv : x))); drawServerCard(sv); };
+  card.onclick = async e => {
+    const a = e.target.closest('[data-s]')?.dataset.s; if (!a) return;
+    if (a === 'play') {
+      const i = S.instances.find(x => x.id === $('.srv-inst', card).value);
+      if (!i) return toast('Сначала создай сборку', true);
+      if (i.running) return toast('Эта сборка уже запущена', true);
+      go('instance', { id: i.id }); launchInst(i.id, { join: sv.address });
+    }
+    if (a === 'more') popMenu(e.target.closest('[data-s]'), [
+      { icon: 'refresh', label: 'Опросить снова', run: () => pingServer(sv) },
+      { icon: 'copy', label: 'Скопировать адрес', run: () => { api.call('clipboard:write', sv.address); toast('Адрес скопирован'); } },
+      { icon: 'edit', label: 'Переименовать', run: () => askText('Название сервера', 'Название', sv.name, async v => { if (v) { sv.name = v; SRV.list = await api.call('servers:save', SRV.list.map(x => (x.id === sv.id ? sv : x))); drawServers(); } }) },
+      '-',
+      { icon: 'trash', label: 'Удалить', danger: true, run: async () => { SRV.list = await api.call('servers:save', SRV.list.filter(x => x.id !== sv.id)); drawServers(); } },
+    ]);
+  };
+}
+
+// ---------- Статистика ----------
+async function renderStats() {
+  const box = $('#statsPane');
+  const { sessions } = await api.call('stats:get').catch(() => ({ sessions: [] }));
+  const day = 86400000, now = Date.now();
+  const startOf = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const total = S.instances.reduce((a, i) => a + (i.playTime || 0), 0);
+  const week = sessions.filter(s => s.end > now - 7 * day).reduce((a, s) => a + (s.end - s.start), 0);
+  const longest = sessions.reduce((a, s) => Math.max(a, s.end - s.start), 0);
+  // серия дней подряд
+  const days = new Set(sessions.map(s => startOf(s.start)));
+  let streak = 0; for (let t = startOf(now); days.has(t); t -= day) streak++;
+  if (!streak && days.has(startOf(now) - day)) for (let t = startOf(now) - day; days.has(t); t -= day) streak++;
+  // последние 14 дней
+  const bars = Array.from({ length: 14 }, (_, k) => { const t = startOf(now) - (13 - k) * day; const ms = sessions.filter(s => startOf(s.start) === t).reduce((a, s) => a + (s.end - s.start), 0); return { t, ms }; });
+  const maxBar = Math.max(1, ...bars.map(b => b.ms));
+  const hours = Array(24).fill(0); sessions.forEach(s => { hours[new Date(s.start).getHours()] += s.end - s.start; });
+  const maxH = Math.max(1, ...hours);
+  const top = S.instances.filter(i => i.playTime).sort((a, b) => b.playTime - a.playTime).slice(0, 6);
+  const wd = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+  box.innerHTML = `
+    <div class="st-cards">
+      <div class="st-card"><i class="ic ic-clock"></i><span>Всего в игре</span><b data-count="${total}">${fmtTime(total)}</b></div>
+      <div class="st-card"><i class="ic ic-chart"></i><span>За 7 дней</span><b>${fmtTime(week)}</b></div>
+      <div class="st-card"><i class="ic ic-play"></i><span>Игровых сессий</span><b class="cnt" data-n="${sessions.length}">0</b></div>
+      <div class="st-card"><i class="ic ic-star"></i><span>Самая долгая</span><b>${longest ? fmtTime(longest) : '—'}</b></div>
+      <div class="st-card"><i class="ic ic-flame"></i><span>Дней подряд</span><b class="cnt" data-n="${streak}">0</b></div>
+    </div>
+    <div class="st-grid">
+      <div class="card st-box"><div class="st-bh"><b>Последние 2 недели</b><span class="muted">минут в день</span></div>
+        <div class="st-bars">${bars.map((b, k) => `<div class="st-bar" style="--h:${(b.ms / maxBar) * 100}%;--i:${k}" title="${new Date(b.t).toLocaleDateString('ru-RU')}: ${fmtTime(b.ms) || '0 мин'}"><i></i><span>${wd[new Date(b.t).getDay()]}</span></div>`).join('')}</div>
+      </div>
+      <div class="card st-box"><div class="st-bh"><b>Когда ты играешь</b><span class="muted">по часам</span></div>
+        <div class="st-hours">${hours.map((h, k) => `<i style="--a:${(h / maxH).toFixed(2)};--i:${k}" title="${k}:00 — ${fmtTime(h) || '0 мин'}"></i>`).join('')}</div>
+        <div class="st-hl"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div>
+      </div>
+    </div>
+    <div class="card st-box"><div class="st-bh"><b>Любимые сборки</b></div>
+      ${top.length ? top.map((i, k) => `<div class="st-top" style="--i:${k}"><img data-id="${esc(i.id)}" alt=""><span class="grow"><b>${esc(i.name)}</b><em><i style="--w:${(i.playTime / top[0].playTime) * 100}%"></i></em></span><span class="muted">${fmtTime(i.playTime)}</span></div>`).join('') : '<div class="empty">Поиграй немного, и тут появится статистика.</div>'}
+    </div>`;
+  $$('.st-top img', box).forEach(img => setIcon(img, S.instances.find(x => x.id === img.dataset.id)));
+  // счётчики плавно набегают
+  $$('.cnt', box).forEach(b => { const n = +b.dataset.n, t0 = performance.now(); const tick = t => { const p = Math.min(1, (t - t0) / 700); b.textContent = Math.round(n * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
+}
+
+// ---------- Бэкапы миров ----------
+async function openBackups(i, onDone) {
+  const m = dialog({ title: `Бэкапы миров · ${i.name}`, body: `<label class="bk-auto chk"><input type="checkbox" id="bkAuto" ${i.autoBackup ? 'checked' : ''}><span><b>Бэкап перед каждым запуском</b><small>Лаунчер сохранит копию миров, которые менялись, и будет держать по 10 последних</small></span></label><div class="bk-list" id="bkList"></div>`, footer: `<span class="grow"></span><button class="btn" data-c>Закрыть</button>` });
+  $('[data-c]', m.root).onclick = () => { m.close(); onDone?.(); };
+  $('#bkAuto', m.root).onchange = async e => { await api.call('inst:update', i.id, { autoBackup: e.target.checked }); loadInstances(); toast(e.target.checked ? 'Автобэкап включён' : 'Автобэкап выключен'); };
+  const WHY = { manual: 'вручную', auto: 'авто', prerestore: 'до восстановления' };
+  const draw = list => {
+    $('#bkList', m.root).innerHTML = list.length ? list.map(b => `<div class="bk" data-f="${esc(b.file)}"><i class="ic ic-archive"></i><span class="grow"><b>${esc(b.world)}</b><small>${esc(new Date(b.date).toLocaleString('ru-RU'))} · ${fmtSize(b.size)} · ${WHY[b.why] || b.why}</small></span><button class="btn sm" data-b="restore">Восстановить</button><button class="btn icon sm-i ghost" data-b="reveal" title="Показать файл"><i class="ic ic-folder"></i></button><button class="btn icon sm-i ghost" data-b="del" title="Удалить"><i class="ic ic-trash"></i></button></div>`).join('')
+      : '<div class="empty">Бэкапов пока нет. Выбери мир во вкладке «Миры» и нажми «Бэкап мира».</div>';
+  };
+  draw(await api.call('backup:list', i.id));
+  $('#bkList', m.root).onclick = async e => {
+    const b = e.target.closest('[data-b]'); if (!b) return;
+    const f = b.closest('[data-f]').dataset.f;
+    if (b.dataset.b === 'reveal') api.call('backup:reveal', i.id, f);
+    if (b.dataset.b === 'del') { if (await confirmBox('Удалить этот бэкап?')) draw(await api.call('backup:delete', i.id, f)); }
+    if (b.dataset.b === 'restore') {
+      if (!await confirmBox('Восстановить мир из этой копии? Текущий мир тоже сохранится в бэкап, так что ничего не потеряется.', 'Восстановить')) return;
+      try { const w = await api.call('backup:restore', i.id, f); toast(`Мир «${w}» восстановлен`); draw(await api.call('backup:list', i.id)); } catch (er) { toast(er.message, true); }
+    }
+  };
+}
+async function openImportSaves(i, onDone) {
+  const list = await api.call('saves:official').catch(() => []);
+  const m = dialog({ title: 'Миры из обычного Minecraft', body: list.length ? `<div class="hint-text">Это миры из папки .minecraft (официальный лаунчер и TLauncher). Выбери, какие скопировать в «${esc(i.name)}». Оригиналы останутся на месте.</div><div class="imp-list">${list.map((w, k) => `<label class="imp" style="--i:${k}"><input type="checkbox" data-k="${k}"><img src="${esc(w.icon || monogram(w.name))}" alt=""><span class="grow"><b>${esc(w.name)}</b><small>${esc(new Date(w.mtime).toLocaleDateString('ru-RU'))}</small></span></label>`).join('')}</div>` : '<div class="empty"><b>Миров не нашёл</b>В папке .minecraft нет сохранений.</div>', footer: `<span class="grow"></span><button class="btn" data-c>Отмена</button>${list.length ? '<button class="btn primary" data-i>Скопировать</button>' : ''}` });
+  $('[data-c]', m.root).onclick = m.close;
+  const go4 = $('[data-i]', m.root);
+  if (go4) go4.onclick = async () => {
+    const pick = $$('input[data-k]', m.root).filter(c => c.checked).map(c => list[+c.dataset.k]);
+    if (!pick.length) return toast('Ничего не выбрано', true);
+    go4.disabled = true; go4.innerHTML = '<span class="spin"></span>Копирую…';
+    const done = [];
+    for (const w of pick) { try { done.push(await api.call('saves:import', i.id, w.path)); } catch (e) { toast(e.message, true); } }
+    m.close(); toast(`Скопировано миров: ${done.length}`); onDone?.();
+  };
+}
+
+// ---------- Быстрый поиск (Ctrl+K) ----------
+function paletteItems() {
+  const P = [];
+  const page = (label, icon, fn, hint = 'Раздел') => P.push({ label, icon, run: fn, hint });
+  page('Главная', 'home', () => go('home')); page('Мои сборки', 'grid', () => go('library')); page('Каталог модов', 'compass', () => go('browse', { cat: 'mod' }));
+  page('Каталог модпаков', 'box', () => go('browse', { cat: 'modpack' })); page('Шейдеры', 'sun', () => go('browse', { cat: 'shader' })); page('Ресурспаки', 'brush', () => go('browse', { cat: 'resourcepack' }));
+  page('Карты', 'map', () => go('browse', { cat: 'maps' })); page('Популярные модпаки', 'flame', () => go('top')); page('Серверы', 'globe', () => go('servers'));
+  page('Друзья', 'users', () => go('friends')); page('Скины', 'shirt', () => go('skins')); page('Помощник', 'spark', () => go('ai'));
+  page('Новости Minecraft', 'globe', () => { go('home'); showHomeTab('news'); }); page('Обновления игры', 'refresh', () => { go('home'); showHomeTab('patch'); });
+  page('Скриншоты', 'image', () => { go('home'); showHomeTab('shots'); }); page('Статистика', 'chart', () => { go('home'); showHomeTab('stats'); });
+  for (const i of S.instances.slice().sort(byRecent)) {
+    P.push({ label: `Играть: ${i.name}`, icon: 'play', run: () => launchInst(i.id), hint: `${i.mcVersion} · ${LOADER_NAME[i.loader]}`, inst: i });
+    P.push({ label: `Открыть: ${i.name}`, icon: 'edit', run: () => go('instance', { id: i.id }), hint: 'Сборка', inst: i });
+  }
+  for (const sv of SRV.list) P.push({ label: `Зайти на сервер: ${sv.name}`, icon: 'globe', run: () => { const i = srvInst(sv); if (i) { go('instance', { id: i.id }); launchInst(i.id, { join: sv.address }); } }, hint: sv.address });
+  P.push({ label: 'Новая сборка', icon: 'plus', run: () => openCreate(), hint: 'Действие' }, { label: 'Настройки', icon: 'gear', run: () => openSettings(), hint: 'Действие' }, { label: 'Папка лаунчера', icon: 'folder', run: () => api.call('open:root'), hint: 'Действие' });
+  return P;
+}
+function fuzzy(q, s) {
+  q = q.toLowerCase().trim(); s = s.toLowerCase();
+  if (!q) return 1;
+  const at = s.indexOf(q); if (at >= 0) return 100 - at;
+  // каждое слово запроса — начало какого-то слова: «игр кос» найдёт «Играть: Cozy…»
+  const ws = s.split(/[\s:·.,-]+/);
+  return q.split(/\s+/).every(w => ws.some(x => x.startsWith(w))) ? 50 : 0;
+}
+function openPalette() {
+  if ($('.palette')) return;
+  const all = paletteItems();
+  const o = el(`<div class="pal-over"><div class="palette"><div class="pal-in"><i class="ic ic-search"></i><input type="text" placeholder="Сборка, раздел, сервер или действие…" spellcheck="false"><kbd>Esc</kbd></div><div class="pal-list"></div></div></div>`);
+  document.body.appendChild(o);
+  const inp = $('input', o), listEl = $('.pal-list', o);
+  let shown = [], sel = 0;
+  const draw = () => {
+    const q = inp.value.trim();
+    shown = all.map(x => ({ x, s: fuzzy(q, x.label + ' ' + (x.hint || '')) })).filter(r => r.s > 0).sort((a, b) => b.s - a.s).slice(0, 9).map(r => r.x);
+    sel = Math.min(sel, Math.max(0, shown.length - 1));
+    listEl.innerHTML = shown.map((x, k) => `<button class="pal-it ${k === sel ? 'on' : ''}" data-k="${k}">${x.inst ? '<img alt="">' : `<i class="ic ic-${x.icon}"></i>`}<span>${esc(x.label)}</span><small>${esc(x.hint || '')}</small></button>`).join('') || '<div class="pal-empty">Ничего не нашёл</div>';
+    $$('.pal-it img', listEl).forEach((img, n) => { const it = shown[+img.closest('[data-k]').dataset.k]; setIcon(img, it.inst); });
+  };
+  const close = () => { o.classList.add('out'); setTimeout(() => o.remove(), 150); };
+  const exec = k => { const it = shown[k]; if (!it) return; close(); setTimeout(() => it.run(), 60); };
+  inp.oninput = () => { sel = 0; draw(); };
+  inp.onkeydown = e => {
+    if (e.key === 'ArrowDown') { sel = (sel + 1) % Math.max(1, shown.length); draw(); e.preventDefault(); }
+    if (e.key === 'ArrowUp') { sel = (sel - 1 + shown.length) % Math.max(1, shown.length); draw(); e.preventDefault(); }
+    if (e.key === 'Enter') exec(sel);
+    if (e.key === 'Escape') close();
+  };
+  listEl.onclick = e => { const b = e.target.closest('[data-k]'); if (b) exec(+b.dataset.k); };
+  o.onmousedown = e => { if (e.target === o) close(); };
+  draw(); inp.focus();
+}
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K' || e.code === 'KeyK')) { e.preventDefault(); openPalette(); } });
+$('#btnSearch').onclick = openPalette;

@@ -593,9 +593,9 @@ function createWindow() {
   const b = readJSON(WIN_FILE, {});
   win = new BrowserWindow({
     width: b.width || 1240, height: b.height || 780, x: b.x, y: b.y, minWidth: 960, minHeight: 600, show: false,
-    backgroundColor: '#111922', title: 'OneLauncher',
+    backgroundColor: '#0b0e13', title: 'OneLauncher',
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#0d141b', symbolColor: '#c9d4de', height: 48 },
+    titleBarOverlay: { color: '#0b0e13', symbolColor: '#b9c1cc', height: 48 },
     icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: true },
   });

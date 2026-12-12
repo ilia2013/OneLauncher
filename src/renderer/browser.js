@@ -172,7 +172,7 @@
         <select data-sort>${sorts.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
         <span class="extra" style="display:flex;gap:10px;align-items:center"></span>
         <span class="grow"></span>
-        <label class="lbl"><span>Выбранная версия:</span><select data-ver disabled><option></option></select></label>
+        <label class="lbl"><span>Версия</span><select data-ver disabled><option></option></select></label>
         ${opts.actionLabel ? `<button class="btn accent" data-act disabled><i class="ic ic-download"></i>${esc(opts.actionLabel)}</button>` : ''}
       </div>`;
     const $ = s => root.querySelector(s);

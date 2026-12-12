@@ -1,4 +1,4 @@
-// Иконки интерфейса (контурные SVG через CSS mask) и пиксельные иконки сборок
+// Иконки интерфейса (контурные SVG через CSS mask) и иконки сборок по умолчанию
 (() => {
   const P = {
     grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -38,6 +38,11 @@
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
     bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+    home: '<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9v10a2 2 0 0 0 2 2h3v-6h4v6h3a2 2 0 0 0 2-2V9"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+    more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+    chevd: '<path d="M6 9l6 6 6-6"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   };
   let css = '';
   for (const [k, v] of Object.entries(P)) {
@@ -56,7 +61,7 @@
     const ini = ((words[0] || '?')[0] + (words[1] ? words[1][0] : (words[0] || '')[1] || '')).toUpperCase();
     const h1 = hash(name) % 360, h2 = (h1 + 40) % 360;
     const shape = square ? '<rect width="64" height="64" rx="14" fill="url(#g)"/>' : '<circle cx="32" cy="32" r="32" fill="url(#g)"/>';
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h1},55%,58%)"/><stop offset="1" stop-color="hsl(${h2},60%,38%)"/></linearGradient></defs>${shape}<text x="32" y="41" font-family="Segoe UI,Noto Sans,sans-serif" font-size="24" font-weight="600" fill="#fff" text-anchor="middle">${ini.replace(/[<&]/g, '')}</text></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h1},55%,58%)"/><stop offset="1" stop-color="hsl(${h2},60%,38%)"/></linearGradient></defs>${shape}<text x="32" y="41" font-family="Inter,Segoe UI,sans-serif" font-size="24" font-weight="600" fill="#fff" text-anchor="middle">${ini.replace(/[<&]/g, '')}</text></svg>`;
     return (cache[key] = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg));
   };
   // Удалённые картинки идут через olimg:// (загрузка и кэш в лаунчере)

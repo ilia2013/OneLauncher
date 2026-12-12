@@ -2,115 +2,151 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' olimg: https: data: file:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' olimg: https: data: file:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'" />
   <title>OneLauncher</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <header class="toolbar">
-    <div class="brand"><img src="logo.png" alt="" /><span>One<b>Launcher</b></span></div>
-    <button class="tool add" id="btnAdd"><i class="ic ic-plus"></i>Сборка</button>
-    <button class="tool icon-only" id="btnFolder" title="Папка лаунчера"><i class="ic ic-folder"></i></button>
-    <button class="tool icon-only" id="btnSettings" title="Настройки"><i class="ic ic-gear"></i></button>
-    <button class="tool icon-only" id="btnInvite" title="Поделиться с другом"><i class="ic ic-userplus"></i></button>
-    <div class="tsep"></div>
-    <nav id="tabs" style="display:flex;gap:2px">
-      <button class="tool active" data-tab="instances" title="Сборки"><i class="ic ic-grid"></i><span>Сборки</span></button>
-      <button class="tool" data-tab="top" title="Топ"><i class="ic ic-flame"></i><span>Топ</span></button>
-      <button class="tool ai-tab" data-tab="ai" title="ИИ-сборщик"><i class="ic ic-spark"></i><span>ИИ-сборщик</span></button>
-      <button class="tool" data-tab="mod" title="Моды"><i class="ic ic-puzzle"></i><span>Моды</span></button>
-      <button class="tool" data-tab="modpack" title="Модпаки"><i class="ic ic-box"></i><span>Модпаки</span></button>
-      <button class="tool" data-tab="maps" data-compact title="Карты"><i class="ic ic-map"></i><span>Карты</span></button>
-      <button class="tool" data-tab="resourcepack" data-compact title="Ресурспаки"><i class="ic ic-brush"></i><span>Ресурспаки</span></button>
-      <button class="tool" data-tab="shader" data-compact title="Шейдеры"><i class="ic ic-sun"></i><span>Шейдеры</span></button>
-    </nav>
-    <div class="spacer"></div>
-    <span id="accName" hidden></span><img id="accHead" hidden alt="" />
-  </header>
-
-  <main id="views">
-    <section class="view active" id="view-instances">
-      <div class="inst-layout">
-        <div class="inst-main">
-          <div class="inst-filter"><input id="instFilter" class="search" placeholder="Поиск сборок…" /></div>
-          <div id="instGroups"></div>
-        </div>
-        <aside class="inst-side" id="instSide"></aside>
-        <div class="quickbar">
-          <label class="qb-nick" title="Ник в игре"><img id="qbHead" alt="" /><input type="text" id="qbNick" maxlength="16" placeholder="Твой ник" spellcheck="false" /></label>
-          <span class="qb-label">Версия</span>
-          <select id="qbVersion" class="qb-ver"><option>Загрузка…</option></select>
-          <select id="qbLoader"><option value="vanilla">Без модов</option><option value="fabric">Fabric (моды)</option><option value="quilt">Quilt (моды)</option><option value="forge">Forge (моды)</option><option value="neoforge">NeoForge (моды)</option></select>
-          <label class="chk qb-label"><input type="checkbox" id="qbSnap" /> снапшоты</label>
-          <button class="qb-play" id="qbPlay"><i class="ic ic-play"></i>ИГРАТЬ</button>
-        </div>
+  <div class="app">
+    <!-- боковое меню -->
+    <aside class="sidebar">
+      <div class="sb-brand"><img src="logo.png" alt="" /><span>OneLauncher</span></div>
+      <nav class="sb-nav" id="tabs">
+        <button data-page="home" class="active"><i class="ic ic-home"></i><span>Главная</span></button>
+        <button data-page="library"><i class="ic ic-grid"></i><span>Мои сборки</span><em id="libCount"></em></button>
+        <button data-page="browse"><i class="ic ic-compass"></i><span>Каталог</span></button>
+        <button data-page="top"><i class="ic ic-flame"></i><span>Популярное</span></button>
+        <button data-page="ai"><img class="sb-mascot" src="mascot.png" alt="" /><span>Помощник</span></button>
+      </nav>
+      <div class="sb-label">Недавние</div>
+      <div class="sb-recent" id="sbRecent"></div>
+      <div class="sb-bottom">
+        <button class="sb-icon" id="btnInvite" title="Пригласить друга"><i class="ic ic-userplus"></i></button>
+        <button class="sb-icon" id="btnFolder" title="Папка лаунчера"><i class="ic ic-folder"></i></button>
+        <button class="sb-icon" id="btnSettings" title="Настройки"><i class="ic ic-gear"></i></button>
       </div>
-    </section>
+      <button class="sb-account" id="btnAccount"><img id="accHead" alt="" /><div><b id="accName">Player</b><span>Офлайн-профиль</span></div></button>
+    </aside>
 
-    <section class="view" id="view-catalog">
-      <div class="marquee-wrap" id="marquee">
-        <div class="marquee-title"><span>Случайные проекты с Modrinth</span><button class="link" id="marqueeRefresh">обновить</button></div>
-        <div class="marquee-row" data-dir="left"><div class="marquee-track"></div></div>
-        <div class="marquee-row" data-dir="right"><div class="marquee-track"></div></div>
-      </div>
-      <div id="catalogPage" class="page"></div>
-    </section>
+    <div class="main">
+      <header class="topbar">
+        <button class="tb-back" id="tbBack" title="Назад" hidden><i class="ic ic-chevl"></i></button>
+        <div class="tb-title" id="tbTitle">Главная</div>
+        <div class="spacer"></div>
+        <button class="btn primary sm" id="btnAdd"><i class="ic ic-plus"></i>Новая сборка</button>
+      </header>
 
-    <section class="view" id="view-top">
-      <div class="top-scroll" id="topScroll">
-        <div class="top-hero" id="topHero"></div>
-        <div class="top-bar" id="topBar">
-          <div class="top-h"><i class="ic ic-flame"></i>Топ модпаков</div>
-          <div class="seg" id="topSort">
-            <button data-s="downloads" class="on">Популярные</button>
-            <button data-s="follows">Любимые</button>
-            <button data-s="updated">Обновлённые</button>
-            <button data-s="newest">Новые</button>
-          </div>
-          <div class="chips" id="topVers"></div>
-          <input class="search" id="topQ" placeholder="Найти модпак…" />
-        </div>
-        <div class="top-grid" id="topGrid"></div>
-        <div class="top-more"><button class="btn" id="topMore">Показать ещё</button></div>
-      </div>
-    </section>
-
-    <section class="view" id="view-ai">
-      <div class="ai2">
-        <div class="ai-chat">
-          <div class="ai-top">
-            <div class="mascot sm" id="aiAvatar"><img src="mascot.png" alt=""></div>
-            <div class="grow"><div class="ai-ttl">Помощник</div><div class="ai-engine" id="aiEngine"></div></div>
-            <button class="btn ghost" id="aiNew" title="Новый разговор"><i class="ic ic-refresh"></i>Заново</button>
-          </div>
-          <div class="ai-msgs" id="aiMsgs"></div>
-          <div class="ai-input">
-            <div class="ai-examples" id="aiExamples"></div>
-            <div class="ai-box">
-              <textarea id="aiPrompt" rows="1" placeholder="Опиши что угодно: «хоррор с сиреноголовым», «пираты и корабли», «зомби-апокалипсис с друзьями»…"></textarea>
-              <button class="ai-send" id="aiGo" title="Отправить (Enter)"><i class="ic ic-send"></i></button>
+      <main id="views">
+        <!-- Главная -->
+        <section class="view active" id="view-home">
+          <div class="scroll">
+            <div class="home-hero" id="homeHero"></div>
+            <div class="quick card" id="quickCard">
+              <div class="quick-h"><b>Быстрая игра</b><span class="muted">Выбери версию, лаунчер сам всё скачает</span></div>
+              <div class="quickbar">
+                <label class="qb-nick" title="Ник в игре"><img id="qbHead" alt="" /><input type="text" id="qbNick" maxlength="16" placeholder="Твой ник" spellcheck="false" /></label>
+                <select id="qbVersion" class="qb-ver"><option>Загрузка…</option></select>
+                <select id="qbLoader"><option value="vanilla">Без модов</option><option value="fabric">Fabric</option><option value="quilt">Quilt</option><option value="forge">Forge</option><option value="neoforge">NeoForge</option></select>
+                <label class="chk muted"><input type="checkbox" id="qbSnap" /> снапшоты</label>
+                <button class="qb-play" id="qbPlay"><i class="ic ic-play"></i>Играть</button>
+              </div>
             </div>
-            <div class="ai-opts">
-              <label class="lbl"><span>Minecraft</span><select id="aiVersion"></select></label>
-              <label class="lbl"><span>Загрузчик</span><select id="aiLoader"><option value="auto">Авто</option><option value="fabric">Fabric</option><option value="quilt">Quilt</option><option value="forge">Forge</option><option value="neoforge">NeoForge</option></select></label>
-              <label class="lbl ai-count"><span>Модов</span><input type="range" id="aiTarget" min="10" max="150" step="5" value="35" /><b id="aiTargetV">35</b></label>
+            <div class="sec-h"><h2>Недавние сборки</h2><button class="link" data-go="library">Все сборки</button></div>
+            <div class="h-row" id="homeRecent"></div>
+            <div class="sec-h"><h2>Популярные модпаки</h2><button class="link" data-go="top">Смотреть все</button></div>
+            <div class="h-row" id="homePopular"></div>
+          </div>
+        </section>
+
+        <!-- Мои сборки -->
+        <section class="view" id="view-library">
+          <div class="scroll">
+            <div class="lib-bar">
+              <input id="instFilter" class="search" placeholder="Поиск по сборкам" />
+              <div class="chips" id="libGroups"></div>
+              <select id="libSort"><option value="recent">Недавние</option><option value="name">По названию</option><option value="time">По времени в игре</option></select>
+            </div>
+            <div id="instGroups"></div>
+          </div>
+        </section>
+
+        <!-- Страница сборки -->
+        <section class="view" id="view-instance">
+          <div class="inst-page" id="instPage"></div>
+        </section>
+
+        <!-- Каталог -->
+        <section class="view" id="view-catalog">
+          <div class="cat-head">
+            <div class="seg big" id="catTabs">
+              <button data-cat="mod" class="on"><i class="ic ic-puzzle"></i>Моды</button>
+              <button data-cat="modpack"><i class="ic ic-box"></i>Модпаки</button>
+              <button data-cat="resourcepack"><i class="ic ic-brush"></i>Ресурспаки</button>
+              <button data-cat="shader"><i class="ic ic-sun"></i>Шейдеры</button>
+              <button data-cat="maps"><i class="ic ic-map"></i>Карты</button>
+            </div>
+            <div class="marquee-wrap" id="marquee">
+              <div class="marquee-row" data-dir="left"><div class="marquee-track"></div></div>
             </div>
           </div>
-        </div>
-        <div class="ai-pack" id="aiPack"></div>
-      </div>
-    </section>
+          <div id="catalogPage" class="page"></div>
+          <div id="mapsPage" class="page" hidden></div>
+        </section>
 
-    <section class="view" id="view-maps">
-      <div id="mapsPage" class="page"></div>
-    </section>
-  </main>
+        <!-- Популярное -->
+        <section class="view" id="view-top">
+          <div class="top-scroll scroll" id="topScroll">
+            <div class="top-hero" id="topHero"></div>
+            <div class="top-bar" id="topBar">
+              <div class="seg" id="topSort">
+                <button data-s="downloads" class="on">Популярные</button>
+                <button data-s="follows">Любимые</button>
+                <button data-s="updated">Обновлённые</button>
+                <button data-s="newest">Новые</button>
+              </div>
+              <div class="chips" id="topVers"></div>
+              <input class="search" id="topQ" placeholder="Найти модпак" />
+            </div>
+            <div class="top-grid" id="topGrid"></div>
+            <div class="top-more"><button class="btn" id="topMore">Показать ещё</button></div>
+          </div>
+        </section>
 
-  <footer class="status">
-    <div id="statusText">Сборка не выбрана</div>
-    <div class="progress" id="progress"><div class="bar"></div><span></span></div>
-    <div id="totalTime"></div>
-  </footer>
+        <!-- Помощник -->
+        <section class="view" id="view-ai">
+          <div class="ai2">
+            <div class="ai-chat">
+              <div class="ai-top">
+                <div class="mascot sm" id="aiAvatar"><img src="mascot.png" alt=""></div>
+                <div class="grow"><div class="ai-ttl">Помощник</div><div class="ai-engine" id="aiEngine"></div></div>
+                <button class="btn ghost" id="aiNew" title="Новый разговор"><i class="ic ic-refresh"></i>Заново</button>
+              </div>
+              <div class="ai-msgs" id="aiMsgs"></div>
+              <div class="ai-input">
+                <div class="ai-examples" id="aiExamples"></div>
+                <div class="ai-box">
+                  <textarea id="aiPrompt" rows="1" placeholder="Опиши сборку: хоррор с сиреноголовым, пираты, выживание с другом"></textarea>
+                  <button class="ai-send" id="aiGo" title="Отправить (Enter)"><i class="ic ic-send"></i></button>
+                </div>
+                <div class="ai-opts">
+                  <label class="lbl"><span>Minecraft</span><select id="aiVersion"></select></label>
+                  <label class="lbl"><span>Загрузчик</span><select id="aiLoader"><option value="auto">Авто</option><option value="fabric">Fabric</option><option value="quilt">Quilt</option><option value="forge">Forge</option><option value="neoforge">NeoForge</option></select></label>
+                  <label class="lbl ai-count"><span>Модов</span><input type="range" id="aiTarget" min="10" max="150" step="5" value="35" /><b id="aiTargetV">35</b></label>
+                </div>
+              </div>
+            </div>
+            <div class="ai-pack" id="aiPack"></div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="status">
+        <div id="statusText">Готово</div>
+        <div class="progress" id="progress"><div class="bar"></div><span></span></div>
+        <div id="totalTime"></div>
+      </footer>
+    </div>
+  </div>
 
   <div id="modalRoot"></div>
   <div id="toasts"></div>

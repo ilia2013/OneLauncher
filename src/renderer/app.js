@@ -168,49 +168,35 @@ async function loadNews() {
   try { HOME.news = await api.call('news:get'); } catch { HOME.news = { news: [], patches: [] }; }
   return HOME.news;
 }
+// фон главной: обои Deep Freeze или своя картинка игрока; одна картинка, медленное движение только на видеокарте
 async function renderStage() {
-  const d = await loadNews();
-  const withImg = d.news.filter(n => n.image);
-  const slides = withImg.filter(n => /Java/.test(n.category)).concat(withImg.filter(n => !/Java/.test(n.category))).slice(0, 5);
   const bg = $('#stageBg');
-  if (!bg.dataset.ready) {
-    bg.dataset.ready = '1';
-    bg.innerHTML = slides.length ? slides.map((n, k) => `<img class="stage-img ${k === 0 ? 'on' : ''}" src="${esc(remoteImg(n.image))}" alt="">`).join('') : '<div class="stage-fallback"></div>';
-    $('#stageDots').innerHTML = slides.length > 1 ? slides.map((_, k) => `<button data-k="${k}" class="${k === 0 ? 'on' : ''}"></button>`).join('') : '';
-    $('#stageDots').onclick = e => { const b = e.target.closest('[data-k]'); if (b) showSlide(+b.dataset.k); };
-    HOME.slides = slides;
-    showSlide(0);
+  const wall = (await api.call('wall:get').catch(() => null)) || 'wall-deepfreeze.jpg';
+  if (bg.dataset.src !== wall) {
+    bg.dataset.src = wall;
+    const img = new Image();
+    img.className = 'stage-img'; img.alt = ''; img.decoding = 'async'; img.src = wall;
+    img.onload = () => { const old = $$('.stage-img', bg); bg.appendChild(img); requestAnimationFrame(() => img.classList.add('on')); setTimeout(() => old.forEach(o => o.remove()), 1200); };
   }
-  clearInterval(HOME.timer);
-  if (slides.length > 1) HOME.timer = setInterval(() => { if (!document.body.classList.contains('idle') && NAV.page === 'home' && HOME.tab === 'play') showSlide((HOME.slide + 1) % slides.length); }, 8000);
-  renderStrip(d);
+  const d = await loadNews();
+  const n = d.news.find(x => /Java/.test(x.category)) || d.news[0], sn = $('#stageNews');
+  if (n) {
+    sn.hidden = false;
+    sn.innerHTML = `<span class="sn-tag">Новости</span><b>${esc(n.title)}</b><i class="ic ic-chevr"></i>`;
+    sn.onclick = () => showHomeTab('news');
+  }
 }
-function showSlide(k) {
-  HOME.slide = k;
-  $$('#stageBg .stage-img').forEach((im, j) => im.classList.toggle('on', j === k));
-  $$('#stageDots button').forEach((b, j) => b.classList.toggle('on', j === k));
-  const n = HOME.slides?.[k], sn = $('#stageNews');
-  if (!n) { sn.hidden = true; return; }
-  sn.hidden = false;
-  sn.innerHTML = `<span class="sn-tag">${esc(n.category.includes('Java') ? 'Новости Java' : 'Новости')}</span><b>${esc(n.title)}</b><i class="ic ic-chevr"></i>`;
-  sn.onclick = () => n.link ? api.call('open:url', n.link) : showHomeTab('news');
-  sn.classList.remove('in'); void sn.offsetWidth; sn.classList.add('in');
-}
+$('#stageWall').onclick = () => popMenu($('#stageWall'), [
+  { icon: 'image', label: 'Своя картинка…', run: async () => { try { const w = await api.call('wall:pick'); if (w) renderStage(); } catch (e) { toast(e.message, true); } } },
+  { icon: 'refresh', label: 'Обои Deep Freeze', run: async () => { await api.call('wall:reset'); renderStage(); } },
+]);
+
 function newsDate(d) { try { return new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }); } catch { return d; } }
-function renderStrip(d) {
-  const box = $('#newsStrip');
-  const items = d.news.slice(0, 12);
-  box.innerHTML = items.length ? items.map((n, k) => `<button class="ncard" style="--i:${k}" data-k="${k}"><img src="${esc(remoteImg(n.card || n.image))}" alt="" loading="lazy"><span><b>${esc(n.title)}</b><small>${esc(newsDate(n.date))}</small></span></button>`).join('')
-    : '<div class="strip-empty">Новости не загрузились. Проверь интернет.</div>';
-  box.onclick = e => { const b = e.target.closest('.ncard'); if (b) { const n = items[+b.dataset.k]; n.link ? api.call('open:url', n.link) : showHomeTab('news'); } };
-}
-$('#stripL').onclick = () => $('#newsStrip').scrollBy({ left: -560, behavior: 'smooth' });
-$('#stripR').onclick = () => $('#newsStrip').scrollBy({ left: 560, behavior: 'smooth' });
 
 // вкладки главной
 function moveInk() {
   const on = $('#homeTabs button.on'), ink = $('#htInk');
-  if (on && ink) { ink.style.width = on.offsetWidth + 'px'; ink.style.transform = `translateX(${on.offsetLeft}px)`; }
+  if (on && ink) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth})`;
 }
 async function showHomeTab(t) {
   HOME.tab = t;
@@ -423,7 +409,7 @@ function popMenu(anchor, items) {
   const m = el(`<div class="popmenu">${items.map((it, k) => it === '-' ? '<hr>' : `<button data-k="${k}" class="${it.danger ? 'danger' : ''}"><i class="ic ic-${it.icon}"></i>${esc(it.label)}</button>`).join('')}</div>`);
   document.body.appendChild(m);
   const r = anchor.getBoundingClientRect();
-  m.style.top = `${r.bottom + 6}px`; m.style.left = `${Math.min(window.innerWidth - m.offsetWidth - 10, r.right - m.offsetWidth)}px`;
+  m.style.top = `${r.bottom + 6}px`; m.style.left = `${Math.max(10, Math.min(window.innerWidth - m.offsetWidth - 10, r.right - m.offsetWidth))}px`;
   m.onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; m.remove(); items[+b.dataset.k].run(); };
   setTimeout(() => document.addEventListener('mousedown', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('mousedown', off); } }), 0);
 }
@@ -1734,7 +1720,11 @@ window.addEventListener('focus', checkClipboard);
 
 // экономия ресурсов: декоративные анимации стоят, когда окно не видно, не в фокусе или идёт игра
 const IDLE = { blur: false, hidden: false, game: false };
-const applyIdle = () => document.body.classList.toggle('idle', IDLE.blur || IDLE.hidden || IDLE.game);
+const applyIdle = () => {
+  const idle = IDLE.hidden || IDLE.game || (IDLE.blur && NAV.page !== 'skins');
+  document.body.classList.toggle('idle', IDLE.blur || IDLE.hidden || IDLE.game);
+  try { if (SKIN.viewer) SKIN.viewer.renderPaused = idle || NAV.page !== 'skins'; } catch {}
+};
 window.addEventListener('blur', () => { IDLE.blur = true; applyIdle(); });
 window.addEventListener('focus', () => { IDLE.blur = false; applyIdle(); });
 document.addEventListener('visibilitychange', () => { IDLE.hidden = document.hidden; applyIdle(); });
@@ -1975,69 +1965,119 @@ window.addEventListener('resize', moveSbInd);
 
 // ---------- Скины ----------
 const SKIN = { viewer: null, data: null, anim: 'idle', rotate: true };
-// своя простая фигурка, пока игрок не выбрал скин
+// своя фигурка по умолчанию: рисуем скин кодом (с тенями и шумом, чтобы не было плоско)
 function defaultSkin() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d');
-  const r = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
-  r(0, 0, 32, 16, '#c99a73'); r(0, 0, 32, 8, '#3b2a20'); r(8, 0, 16, 8, '#3b2a20');   // голова и волосы
-  r(8, 8, 8, 8, '#c99a73'); r(8, 8, 8, 2, '#3b2a20'); r(9, 12, 2, 1, '#2b4a7a'); r(13, 12, 2, 1, '#2b4a7a');
-  r(16, 16, 24, 16, '#2ea84a'); r(40, 16, 16, 16, '#2ea84a'); r(44, 20, 4, 12, '#c99a73'); r(32, 48, 16, 16, '#2ea84a'); r(36, 52, 4, 12, '#c99a73');
-  r(0, 16, 16, 16, '#2c3e66'); r(16, 48, 16, 16, '#2c3e66'); r(0, 28, 16, 4, '#1d1f24'); r(16, 60, 16, 4, '#1d1f24');
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16); const f = v => Math.max(0, Math.min(255, Math.round(v * k))); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; };
+  const fill = (x, y, w, h, col, noise = .08) => { for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) { g.fillStyle = shade(col, 1 - noise + rnd() * noise * 2); g.fillRect(x + i, y + j, 1, 1); } };
+  const SKN = '#d9a27c', HAIR = '#4a2f1e', HOOD = '#2f9e4d', HOODD = '#237a3b', JEANS = '#2e4672', SHOE = '#3a3d44';
+  // голова
+  fill(0, 0, 32, 16, SKN, .05);
+  fill(8, 0, 8, 8, HAIR, .14); fill(24, 8, 8, 8, HAIR, .14);
+  fill(0, 8, 8, 3, HAIR, .14); fill(16, 8, 8, 3, HAIR, .14); fill(8, 8, 8, 2, HAIR, .14); fill(8, 10, 1, 2, HAIR); fill(15, 10, 1, 2, HAIR);
+  g.fillStyle = '#fff'; g.fillRect(9, 12, 2, 1); g.fillRect(13, 12, 2, 1);
+  g.fillStyle = '#3b6fd1'; g.fillRect(10, 12, 1, 1); g.fillRect(13, 12, 1, 1);
+  g.fillStyle = shade(HAIR, .8); g.fillRect(9, 11, 2, 1); g.fillRect(13, 11, 2, 1);
+  g.fillStyle = shade(SKN, .82); g.fillRect(11, 13, 2, 1); g.fillStyle = '#9b5a4a'; g.fillRect(11, 14, 2, 1);
+  // капюшон поверх головы (второй слой): только по краям
+  fill(32 + 24, 8, 8, 8, HOODD, .1);
+  // тело: толстовка
+  fill(16, 16, 24, 16, HOOD, .09); fill(20, 16, 8, 4, HOODD); fill(20, 20, 8, 2, HOODD, .06);
+  g.fillStyle = shade(HOOD, .7); for (let y = 22; y < 32; y++) g.fillRect(24, y, 1, 1);
+  fill(21, 27, 6, 3, HOODD, .06); fill(20, 31, 8, 1, HOODD, .04);
+  // руки
+  fill(40, 16, 16, 16, HOOD, .09); fill(44, 29, 4, 3, SKN, .05); fill(40, 29, 4, 3, SKN, .05); fill(48, 29, 4, 3, SKN, .05); fill(52, 29, 4, 3, SKN, .05); fill(44, 27, 4, 2, HOODD); fill(48, 16, 4, 4, SKN);
+  fill(32, 48, 16, 16, HOOD, .09); fill(36, 61, 4, 3, SKN, .05); fill(32, 61, 4, 3, SKN, .05); fill(40, 61, 4, 3, SKN, .05); fill(44, 61, 4, 3, SKN, .05); fill(36, 59, 4, 2, HOODD); fill(40, 48, 4, 4, SKN);
+  // ноги
+  fill(0, 16, 16, 16, JEANS, .12); fill(0, 29, 16, 3, SHOE, .1); fill(8, 16, 4, 4, SHOE);
+  fill(16, 48, 16, 16, JEANS, .12); fill(16, 61, 16, 3, SHOE, .1); fill(24, 48, 4, 4, SHOE);
   return c.toDataURL();
+}
+// плоская картинка «спереди» для списка скинов
+function skinFront(dataUrl) {
+  return new Promise(res => {
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement('canvas'); c.width = 16; c.height = 32;
+      const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+      const old = im.height === 32, d = (sx, sy, w, h, dx, dy) => g.drawImage(im, sx, sy, w, h, dx, dy, w, h);
+      d(8, 8, 8, 8, 4, 0); d(40, 8, 8, 8, 4, 0);
+      d(20, 20, 8, 12, 4, 8); d(44, 20, 4, 12, 0, 8); d(4, 20, 4, 12, 4, 20);
+      if (old) { g.save(); g.scale(-1, 1); g.drawImage(im, 44, 20, 4, 12, -16, 8, 4, 12); g.drawImage(im, 4, 20, 4, 12, -12, 20, 4, 12); g.restore(); }
+      else { d(36, 52, 4, 12, 12, 8); d(20, 52, 4, 12, 8, 20); d(20, 36, 8, 12, 4, 8); d(44, 36, 4, 12, 0, 8); d(52, 52, 4, 12, 12, 8); d(4, 36, 4, 12, 4, 20); d(4, 52, 4, 12, 8, 20); }
+      res(c.toDataURL());
+    };
+    im.onerror = () => res('');
+    im.src = dataUrl;
+  });
 }
 async function renderSkins() {
   SKIN.data = await api.call('skin:get').catch(() => null);
   const canvas = $('#skinCanvas'), stage = canvas.parentElement;
+  const model = SKIN.data?.model === 'slim' ? 'slim' : 'default';
   if (!SKIN.viewer && window.skinview3d) {
     try {
-      SKIN.viewer = new skinview3d.SkinViewer({ canvas, width: stage.clientWidth, height: stage.clientHeight, skin: SKIN.data?.dataUrl || defaultSkin(), model: SKIN.data?.model === 'slim' ? 'slim' : 'default' });
-      SKIN.viewer.fov = 40; SKIN.viewer.zoom = 0.85;
-      SKIN.viewer.autoRotate = SKIN.rotate; SKIN.viewer.autoRotateSpeed = 0.6;
+      SKIN.viewer = new skinview3d.SkinViewer({ canvas, width: stage.clientWidth || 600, height: stage.clientHeight || 600, skin: SKIN.data?.dataUrl || defaultSkin(), model, pixelRatio: Math.min(2, window.devicePixelRatio || 1) });
+      SKIN.viewer.fov = 45; SKIN.viewer.zoom = 0.72;
+      SKIN.viewer.autoRotate = SKIN.rotate; SKIN.viewer.autoRotateSpeed = 0.5;
+      SKIN.viewer.controls.enablePan = false; SKIN.viewer.controls.enableZoom = true;
       SKIN.viewer.animation = new skinview3d.IdleAnimation();
       new ResizeObserver(() => { if (SKIN.viewer && stage.clientWidth) SKIN.viewer.setSize(stage.clientWidth, stage.clientHeight); }).observe(stage);
     } catch (e) { stage.insertAdjacentHTML('beforeend', `<div class="empty">3D-просмотр недоступен: ${esc(e.message)}</div>`); }
   } else if (SKIN.viewer) {
     SKIN.viewer.renderPaused = false;
-    SKIN.viewer.loadSkin(SKIN.data?.dataUrl || defaultSkin(), { model: SKIN.data?.model === 'slim' ? 'slim' : 'default' });
+    SKIN.viewer.loadSkin(SKIN.data?.dataUrl || defaultSkin(), { model });
   }
-  const anims = [['idle', 'Стоит'], ['walk', 'Идёт'], ['run', 'Бежит'], ['wave', 'Машет'], ['none', 'Замер']];
+  const anims = [['idle', 'Стоит'], ['walk', 'Идёт'], ['run', 'Бежит'], ['wave', 'Машет'], ['fly', 'Летит'], ['none', 'Замер']];
   $('#skinCtrl').innerHTML = `<div class="seg">${anims.map(([k, n]) => `<button data-an="${k}" class="${SKIN.anim === k ? 'on' : ''}">${n}</button>`).join('')}</div><button class="btn icon sm-i ${SKIN.rotate ? 'on' : ''}" id="skRot" title="Вращение"><i class="ic ic-rotate"></i></button>`;
   $('#skinCtrl').onclick = e => {
     const b = e.target.closest('[data-an]');
     if (b && SKIN.viewer) {
       SKIN.anim = b.dataset.an;
-      const A = { idle: skinview3d.IdleAnimation, walk: skinview3d.WalkingAnimation, run: skinview3d.RunningAnimation, wave: skinview3d.WaveAnimation };
+      const A = { idle: skinview3d.IdleAnimation, walk: skinview3d.WalkingAnimation, run: skinview3d.RunningAnimation, wave: skinview3d.WaveAnimation, fly: skinview3d.FlyingAnimation };
       SKIN.viewer.animation = A[SKIN.anim] ? new A[SKIN.anim]() : null;
       $$('[data-an]').forEach(x => x.classList.toggle('on', x === b));
     }
     if (e.target.closest('#skRot') && SKIN.viewer) { SKIN.rotate = !SKIN.rotate; SKIN.viewer.autoRotate = SKIN.rotate; $('#skRot').classList.toggle('on', SKIN.rotate); }
   };
   const d = SKIN.data;
+  const hist = await api.call('skin:history').catch(() => []);
   $('#skinSide').innerHTML = `
     <div class="card sk-card">
       <div class="sk-h"><b>Твой скин</b><span class="pill ${d ? '' : 'ghost'}">${d ? esc(d.source || 'свой файл') : 'не выбран'}</span></div>
-      <div class="hint-text">Ник в игре: <b>${esc(S.settings.username || 'Player')}</b>. Скин подставится в сборках с Fabric, Forge, NeoForge и Quilt: лаунчер сам поставит мод CustomSkinLoader.</div>
       <div class="sk-row"><span>Модель</span><div class="seg" id="skModel"><button data-m="classic" class="${d?.model !== 'slim' ? 'on' : ''}">Обычная</button><button data-m="slim" class="${d?.model === 'slim' ? 'on' : ''}">Тонкие руки</button></div></div>
       <label class="sk-row chk"><span>Показывать в игре</span><input type="checkbox" id="skInGame" ${d?.inGame !== false ? 'checked' : ''} ${d ? '' : 'disabled'}></label>
     </div>
     <div class="card sk-card">
-      <b>Загрузить</b>
-      <button class="sk-drop" id="skPick"><i class="ic ic-upload"></i><span><b>Выбрать PNG-файл</b><small>или перетащи скин сюда · 64×64</small></span></button>
-      <div class="sk-or"><span>или возьми скин любого игрока с лицензией</span></div>
-      <div class="row nowrap"><input type="text" id="skNick" placeholder="Ник игрока, например Dream" spellcheck="false"><button class="btn primary" id="skNickGo">Взять</button></div>
+      <b>Создать или найти</b>
+      <div class="sk-tools">
+        <button class="sk-tool" data-web="blockbench"><span class="sk-ti bb"><i class="ic ic-brush"></i></span><span><b>Редактор Blockbench</b><small>Рисуй прямо на 3D-модели. Сохрани текстуру, и скин сразу придёт сюда</small></span></button>
+        <button class="sk-tool" data-web="skinmc"><span class="sk-ti ns"><i class="ic ic-edit"></i></span><span><b>Редактор SkinMC</b><small>Слои, выделение, импорт по нику. «Download PNG», и скин здесь</small></span></button>
+        <button class="sk-tool" data-web="pmc"><span class="sk-ti pm"><i class="ic ic-shirt"></i></span><span><b>Редактор PMCSkin3D</b><small>Простой редактор Planet Minecraft: File → Save to file</small></span></button>
+        <button class="sk-tool" data-web="gallery"><span class="sk-ti gl"><i class="ic ic-grid"></i></span><span><b>Каталог готовых скинов</b><small>Тысячи скинов Planet Minecraft: нажми Download, и он применится</small></span></button>
+      </div>
+      <div class="row nowrap"><button class="btn" id="skPick"><i class="ic ic-upload"></i>Свой PNG</button><input type="text" id="skNick" placeholder="или ник игрока с лицензией" spellcheck="false"><button class="btn primary" id="skNickGo">Взять</button></div>
     </div>
-    ${d ? '<button class="btn ghost" id="skClear"><i class="ic ic-trash"></i>Убрать скин</button>' : ''}
-    <div class="hint-text sk-note">Сейчас скин видишь только ты: у друзей с офлайн-ником игра его не знает. На серверах со своими скинами (SkinsRestorer) ставь скин там.</div>`;
+    ${hist.length ? `<div class="card sk-card"><div class="sk-h"><b>Мои скины</b><span class="muted">${hist.length}</span></div><div class="sk-hist">${hist.map(h => `<button class="sk-hi ${d && d.dataUrl === h.dataUrl ? 'on' : ''}" data-id="${esc(h.id)}" title="${esc(h.source || '')}"><img data-src="${esc(h.dataUrl)}" alt=""><i class="sk-x" data-x title="Убрать из списка">×</i></button>`).join('')}</div></div>` : ''}
+    ${d ? '<button class="btn ghost" id="skClear"><i class="ic ic-trash"></i>Вернуть стандартный</button>' : ''}
+    <div class="hint-text sk-note">Скин появится в сборках с Fabric, Forge, NeoForge и Quilt: лаунчер сам поставит мод CustomSkinLoader. Видишь его только ты, у друзей с офлайн-ником игра его не знает.</div>`;
   const side = $('#skinSide');
+  $$('.sk-hi img', side).forEach(async img => { img.src = await skinFront(img.dataset.src); });
   const apply = r => { SKIN.data = r; renderSkins(); };
+  $$('[data-web]', side).forEach(b => b.onclick = () => { api.call('skin:web', b.dataset.web); toast('Открыл сайт. Когда скачаешь скин в PNG, он сам появится в лаунчере.'); });
   $('#skPick', side).onclick = async () => { try { apply(await api.call('skin:pick')); } catch (e) { toast(e.message, true); } };
   $('#skNickGo', side).onclick = async () => { const n = $('#skNick', side).value.trim(); const b = $('#skNickGo', side); b.disabled = true; try { apply(await api.call('skin:nick', n)); toast(`Скин ${n} загружен`); } catch (e) { toast(e.message, true); } b.disabled = false; };
   $('#skNick', side).onkeydown = e => { if (e.key === 'Enter') $('#skNickGo', side).click(); };
   $('#skModel', side).onclick = async e => { const b = e.target.closest('[data-m]'); if (b && SKIN.data) apply(await api.call('skin:meta', { model: b.dataset.m })); else if (b) toast('Сначала выбери скин', true); };
   $('#skInGame', side).onchange = async e => apply(await api.call('skin:meta', { inGame: e.target.checked }));
+  const hb = $('.sk-hist', side);
+  if (hb) hb.onclick = async e => { const b = e.target.closest('.sk-hi'); if (!b) return; if (e.target.closest('[data-x]')) { await api.call('skin:forget', b.dataset.id); return renderSkins(); } try { apply(await api.call('skin:use', b.dataset.id)); } catch (er) { toast(er.message, true); } };
   const clr = $('#skClear', side); if (clr) clr.onclick = async () => apply(await api.call('skin:clear'));
 }
+api.on('skin:imported', sk => { toast(`Скин «${sk.source || 'из редактора'}» применён`); if (NAV.page === 'skins') renderSkins(); });
+api.on('skin:webError', msg => toast(msg, true));
 // перетаскивание PNG на страницу скинов
 document.addEventListener('dragover', e => { if (NAV.page === 'skins') { e.preventDefault(); $('#skinsPage').classList.add('drag'); } });
 document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('#skinsPage')?.classList.remove('drag'); });

@@ -433,7 +433,7 @@ h('shots:all', () => {
     for (const f of fs.readdirSync(dir)) {
       if (!/\.(png|jpe?g)$/i.test(f)) continue;
       const full = path.join(dir, f);
-      try { const st = fs.statSync(full); out.push({ inst: id, instName: inst.name, name: f, path: full, url: 'file://' + full.replace(/\\/g, '/'), mtime: st.mtimeMs, size: st.size }); } catch {}
+      try { const st = fs.statSync(full); out.push({ inst: id, instName: inst.name, name: f, path: full, url: require('url').pathToFileURL(full).href, mtime: st.mtimeMs, size: st.size }); } catch {}
     }
   }
   return out.sort((a, b) => b.mtime - a.mtime).slice(0, 300);
@@ -442,6 +442,20 @@ const insideInstances = f => path.resolve(f).startsWith(path.resolve(INSTANCES) 
 h('shots:copy', f => { if (!insideInstances(f)) throw new Error('Нет доступа'); clipboard.writeImage(nativeImage.createFromPath(f)); return true; });
 h('shots:reveal', f => { if (insideInstances(f)) shell.showItemInFolder(f); });
 h('shots:delete', async f => { if (!insideInstances(f)) throw new Error('Нет доступа'); await shell.trashItem(f); return true; });
+
+// ===== Фон главной =====
+const wallFile = () => ['jpg', 'png', 'webp'].map(e => path.join(ROOT, `wallpaper.${e}`)).find(f => fs.existsSync(f));
+h('wall:get', () => { const f = wallFile(); return f ? require('url').pathToFileURL(f).href + '?t=' + fs.statSync(f).mtimeMs : null; });
+h('wall:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Картинка для фона', filters: [{ name: 'Картинки', extensions: ['jpg', 'jpeg', 'png', 'webp'] }], properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const ext = path.extname(r.filePaths[0]).slice(1).toLowerCase().replace('jpeg', 'jpg');
+  if (fs.statSync(r.filePaths[0]).size > 30e6) throw new Error('Картинка больше 30 МБ');
+  const old = wallFile(); if (old) fs.rmSync(old, { force: true });
+  fs.copyFileSync(r.filePaths[0], path.join(ROOT, `wallpaper.${ext}`));
+  return true;
+});
+h('wall:reset', () => { const f = wallFile(); if (f) fs.rmSync(f, { force: true }); return true; });
 
 // ===== Скины =====
 h('skin:get', () => extras.skinGet());
@@ -457,6 +471,48 @@ h('skin:nick', async nick => {
 });
 h('skin:meta', meta => extras.skinSetMeta({ model: meta.model === 'slim' ? 'slim' : meta.model === 'classic' ? 'classic' : undefined, inGame: typeof meta.inGame === 'boolean' ? meta.inGame : undefined }));
 h('skin:clear', () => extras.skinClear());
+h('skin:history', () => extras.skinHistory());
+h('skin:use', id => extras.skinUse(String(id)));
+h('skin:forget', id => extras.skinForget(String(id)));
+// редакторы и каталоги скинов из интернета: открываем в окне лаунчера, а скачанный PNG сразу становится скином
+const SKIN_SITES = {
+  blockbench: { url: 'https://web.blockbench.net/', title: 'Редактор скинов · Blockbench' },
+  pmc: { url: 'https://www.planetminecraft.com/pmcskin3d/', title: 'Редактор скинов · PMCSkin3D' },
+  gallery: { url: 'https://www.planetminecraft.com/skins/', title: 'Каталог скинов · Planet Minecraft' },
+  skinmc: { url: 'https://skinmc.net/skin-editor?kind=skin', title: 'Редактор скинов · SkinMC' },
+};
+let skinWin = null, skinSessionReady = false;
+h('skin:web', key => {
+  const site = SKIN_SITES[key]; if (!site) throw new Error('Неизвестный сайт');
+  const { session } = require('electron');
+  const ses = session.fromPartition('persist:skinweb');
+  if (!skinSessionReady) {
+    skinSessionReady = true;
+    ses.on('will-download', (_e, item) => {
+      const name = item.getFilename() || '';
+      if (!/\.png$/i.test(name) && item.getMimeType() !== 'image/png') { item.cancel(); send('skin:webError', 'Скачай скин в формате PNG'); return; }
+      const tmp = path.join(app.getPath('temp'), `ol-web-skin-${Date.now()}.png`);
+      item.setSavePath(tmp);
+      item.once('done', (_e2, state) => {
+        if (state !== 'completed') return;
+        try { const sk = extras.skinFromFile(tmp); sk.source = name; send('skin:imported', sk); if (skinWin && !skinWin.isDestroyed()) skinWin.setTitle('Скин сохранён в OneLauncher: ' + name); }
+        catch (e) { send('skin:webError', e.message); }
+        fs.rmSync(tmp, { force: true });
+      });
+    });
+  }
+  if (skinWin && !skinWin.isDestroyed()) { skinWin.loadURL(site.url); skinWin.setTitle(site.title); skinWin.focus(); return true; }
+  skinWin = new BrowserWindow({ parent: win, width: 1280, height: 840, title: site.title, backgroundColor: '#101113', autoHideMenuBar: true, icon: path.join(__dirname, '..', 'renderer', 'logo.png'),
+    webPreferences: { partition: 'persist:skinweb', sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
+  skinWin.setMenuBarVisibility(false);
+  skinWin.on('page-title-updated', e => e.preventDefault());
+  // всплывающие окна (реклама) не открываем; ссылки того же сайта открываем здесь же
+  skinWin.webContents.setWindowOpenHandler(({ url }) => { try { const u = new URL(url); if (Object.values(SKIN_SITES).some(s2 => new URL(s2.url).host === u.host)) skinWin.loadURL(url); } catch {} return { action: 'deny' }; });
+  // Blockbench сохраняет через системное окно «Сохранить как»; отключаем его, чтобы файл пришёл в лаунчер
+  skinWin.webContents.on('dom-ready', () => skinWin.webContents.executeJavaScript('try{window.showSaveFilePicker=undefined;delete window.showSaveFilePicker}catch(e){}').catch(() => {}));
+  skinWin.loadURL(site.url);
+  return true;
+});
 h('skin:file', f => { if (!/\.png$/i.test(String(f))) throw new Error('Нужен PNG-файл'); return extras.skinFromFile(String(f)); });
 
 // ===== Серверы =====
@@ -527,7 +583,7 @@ h('inst:files', (id, folder) => {
       if (folder === 'mods' && /\.jar$/.test(base)) info = content.readJarMeta(full, st.mtimeMs);
       else if (folder === 'resourcepacks' && /\.zip$/.test(base)) info = zipIcon(full, 'pack.png');
       else if (folder === 'saves' && d.isDirectory()) info = dirIcon(path.join(full, 'icon.png'));
-      else if (folder === 'screenshots' && /\.png$/.test(base) && st.size < 8e6) info = { icon: 'file://' + full.replace(/\\/g, '/') };
+      else if (folder === 'screenshots' && /\.png$/.test(base) && st.size < 8e6) info = { icon: require('url').pathToFileURL(full).href };
       return {
         name: d.name, dir: d.isDirectory(), size: st.size, mtime: st.mtimeMs, enabled: !d.name.endsWith('.disabled'),
         title: mr?.title || info?.name || null, version: mr?.version || info?.version || null,
@@ -852,6 +908,11 @@ async function handleImage(req) {
 }
 
 // второй запуск лаунчера просто показывает уже открытое окно
+// плавность: видеокарта рисует интерфейс даже если драйвер в «чёрном списке» Chromium
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization');
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });

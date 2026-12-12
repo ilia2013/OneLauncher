@@ -31,6 +31,16 @@ function skinSave(buf, meta) {
   checkPng(buf);
   fs.mkdirSync(path.dirname(P.skin), { recursive: true });
   fs.writeFileSync(P.skin, buf);
+  // история: последние 16 разных скинов
+  try {
+    const hd = path.join(path.dirname(P.skin), 'history');
+    fs.mkdirSync(hd, { recursive: true });
+    const id = require('crypto').createHash('sha1').update(buf).digest('hex').slice(0, 16);
+    fs.writeFileSync(path.join(hd, `${id}.png`), buf);
+    writeJSON(path.join(hd, `${id}.json`), { model: meta.model || 'classic', source: meta.source || '' });
+    const old = fs.readdirSync(hd).filter(f => f.endsWith('.png')).map(f => ({ f, t: fs.statSync(path.join(hd, f)).mtimeMs })).sort((x, y) => y.t - x.t).slice(16);
+    old.forEach(o => { fs.rmSync(path.join(hd, o.f), { force: true }); fs.rmSync(path.join(hd, o.f.replace('.png', '.json')), { force: true }); });
+  } catch {}
   writeJSON(P.skinMeta, { ...readJSON(P.skinMeta, {}), ...meta });
   return skinGet();
 }
@@ -49,7 +59,19 @@ async function skinFromNick(nick, getJSON, fetchBuf) {
   return skinSave(buf, { source: prof.name, model: sk.metadata?.model === 'slim' ? 'slim' : 'classic' });
 }
 function skinSetMeta(meta) { writeJSON(P.skinMeta, { ...readJSON(P.skinMeta, {}), ...meta }); return skinGet(); }
-function skinClear() { fs.rmSync(path.dirname(P.skin), { recursive: true, force: true }); return null; }
+function skinClear() { fs.rmSync(P.skin, { force: true }); fs.rmSync(P.skinMeta, { force: true }); return null; }
+function skinHistory() {
+  const hd = path.join(path.dirname(P.skin), 'history');
+  if (!fs.existsSync(hd)) return [];
+  return fs.readdirSync(hd).filter(f => f.endsWith('.png')).map(f => ({ id: f.slice(0, -4), t: fs.statSync(path.join(hd, f)).mtimeMs, ...readJSON(path.join(hd, f.replace('.png', '.json')), {}), dataUrl: 'data:image/png;base64,' + fs.readFileSync(path.join(hd, f)).toString('base64') })).sort((a, b) => b.t - a.t);
+}
+function skinUse(id) {
+  const hd = path.join(path.dirname(P.skin), 'history');
+  if (!/^[a-f0-9]{16}$/.test(id) || !fs.existsSync(path.join(hd, `${id}.png`))) throw new Error('Скин не найден');
+  const meta = readJSON(path.join(hd, `${id}.json`), {});
+  return skinSave(fs.readFileSync(path.join(hd, `${id}.png`)), { model: meta.model || 'classic', source: meta.source || '' });
+}
+function skinForget(id) { const hd = path.join(path.dirname(P.skin), 'history'); if (/^[a-f0-9]{16}$/.test(id)) { fs.rmSync(path.join(hd, `${id}.png`), { force: true }); fs.rmSync(path.join(hd, `${id}.json`), { force: true }); } return skinHistory(); }
 // кладём скин туда, где его найдёт CustomSkinLoader (LocalSkin)
 function skinApply(gameDir, username) {
   const s = skinGet();
@@ -229,4 +251,4 @@ function sessionAdd(s) {
 }
 const sessions = () => readJSON(P.sessions, []);
 
-module.exports = { init, skinGet, skinFromFile, skinFromNick, skinSetMeta, skinClear, skinApply, serversList, serversSave, ping, backupCreate, backupList, backupRestore, autoBackup, officialSaves, importSave, sessionAdd, sessions, motdParts };
+module.exports = { init, skinHistory, skinUse, skinForget, skinGet, skinFromFile, skinFromNick, skinSetMeta, skinClear, skinApply, serversList, serversSave, ping, backupCreate, backupList, backupRestore, autoBackup, officialSaves, importSave, sessionAdd, sessions, motdParts };

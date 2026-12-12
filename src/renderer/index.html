@@ -40,7 +40,7 @@
           <label class="qb-nick" title="Ник в игре"><img id="qbHead" alt="" /><input type="text" id="qbNick" maxlength="16" placeholder="Твой ник" spellcheck="false" /></label>
           <span class="qb-label">Версия</span>
           <select id="qbVersion" class="qb-ver"><option>Загрузка…</option></select>
-          <select id="qbLoader"><option value="vanilla">Без модов</option><option value="fabric">Fabric (моды)</option><option value="quilt">Quilt (моды)</option></select>
+          <select id="qbLoader"><option value="vanilla">Без модов</option><option value="fabric">Fabric (моды)</option><option value="quilt">Quilt (моды)</option><option value="forge">Forge (моды)</option><option value="neoforge">NeoForge (моды)</option></select>
           <label class="chk qb-label"><input type="checkbox" id="qbSnap" /> снапшоты</label>
           <button class="qb-play" id="qbPlay"><i class="ic ic-play"></i>ИГРАТЬ</button>
         </div>
@@ -87,12 +87,12 @@
           <div class="ai-input">
             <div class="ai-examples" id="aiExamples"></div>
             <div class="ai-box">
-              <textarea id="aiPrompt" rows="1" placeholder="Опиши сборку мечты…"></textarea>
+              <textarea id="aiPrompt" rows="1" placeholder="Опиши что угодно: «хоррор с сиреноголовым», «пираты и корабли», «зомби-апокалипсис с друзьями»…"></textarea>
               <button class="ai-send" id="aiGo" title="Отправить (Enter)"><i class="ic ic-send"></i></button>
             </div>
             <div class="ai-opts">
               <label class="lbl"><span>Minecraft</span><select id="aiVersion"></select></label>
-              <label class="lbl"><span>Загрузчик</span><select id="aiLoader"><option value="fabric">Fabric</option><option value="quilt">Quilt</option></select></label>
+              <label class="lbl"><span>Загрузчик</span><select id="aiLoader"><option value="auto">Авто</option><option value="fabric">Fabric</option><option value="quilt">Quilt</option><option value="forge">Forge</option><option value="neoforge">NeoForge</option></select></label>
               <label class="lbl ai-count"><span>Модов</span><input type="range" id="aiTarget" min="10" max="150" step="5" value="35" /><b id="aiTargetV">35</b></label>
             </div>
           </div>

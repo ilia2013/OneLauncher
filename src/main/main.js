@@ -12,6 +12,8 @@ const content = require('./content');
 const lazy = name => { let m; return new Proxy({}, { get: (_, k) => (m ||= require(name))[k] }); };
 const agent = lazy('./agent');
 const share = lazy('./share');
+const doctor = lazy('./doctor');
+const lastStart = new Map(); // id -> время последнего запуска, чтобы найти свежий отчёт о краше
 
 // Пути и настройки
 const ROOT = path.join(app.getPath('appData'), '.onelauncher');
@@ -21,7 +23,7 @@ const TMP = path.join(ROOT, 'tmp');
 const SETTINGS_FILE = path.join(ROOT, 'settings.json');
 [ROOT, DATA, INSTANCES, TMP].forEach(d => fs.mkdirSync(d, { recursive: true }));
 
-const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5' };
+const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5', autoFix: false };
 const readJSON = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } };
 const writeJSON = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
 // ключ CurseForge по умолчанию (свой ключ из настроек важнее)
@@ -108,7 +110,34 @@ const LOADER_META = {
   quilt: { list: mc => `https://meta.quiltmc.org/v3/versions/loader/${mc}`, profile: (mc, l) => `https://meta.quiltmc.org/v3/versions/loader/${mc}/${l}/profile/json` },
 };
 
+// Forge и NeoForge: списки версий и установщики с их maven
+let forgeMeta = null;
+async function forgeVersions(mc) {
+  forgeMeta ||= await getJSON('https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json');
+  const promos = (await getJSON('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json').catch(() => ({ promos: {} }))).promos;
+  const rec = promos[`${mc}-recommended`], latest = promos[`${mc}-latest`];
+  return (forgeMeta[mc] || []).slice().reverse().map(full => {
+    const v = full.slice(mc.length + 1);
+    return { version: v, stable: v === rec || (!rec && v === latest) };
+  });
+}
+async function neoforgeVersions(mc) {
+  const [, minor, patch = '0'] = mc.split('.');
+  if (!minor || +minor < 20 || mc === '1.20.1') return [];
+  const prefix = `${minor}.${patch}.`;
+  const r = await getJSON('https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge');
+  const list = (r.versions || []).filter(v => v.startsWith(prefix)).reverse();
+  const stable = list.find(v => !/beta|alpha/.test(v));
+  return list.map(v => ({ version: v, stable: v === stable }));
+}
+function installerUrl(loader, mc, v) {
+  if (loader === 'forge') return `https://maven.minecraftforge.net/net/minecraftforge/forge/${mc}-${v}/forge-${mc}-${v}-installer.jar`;
+  return `https://maven.neoforged.net/releases/net/neoforged/neoforge/${v}/neoforge-${v}-installer.jar`;
+}
+
 async function loaderVersions(loader, mc) {
+  if (loader === 'forge') return forgeVersions(mc);
+  if (loader === 'neoforge') return neoforgeVersions(mc);
   const meta = LOADER_META[loader];
   if (!meta) return [];
   const list = await getJSON(meta.list(mc));
@@ -118,6 +147,17 @@ async function loaderVersions(loader, mc) {
 // Возвращает id кастомной версии (для MCLC version.custom) или null для ванили
 async function ensureLoader(inst) {
   if (inst.loader === 'vanilla') return null;
+  if (inst.loader === 'forge' || inst.loader === 'neoforge') {
+    if (!inst.loaderVersion) {
+      const vs = await loaderVersions(inst.loader, inst.mcVersion);
+      if (!vs.length) throw new Error(`${inst.loader === 'forge' ? 'Forge' : 'NeoForge'} не поддерживает Minecraft ${inst.mcVersion}`);
+      inst.loaderVersion = (vs.find(v => v.stable) || vs[0]).version;
+      saveInst(inst);
+    }
+    const file = path.join(DATA, 'installers', `${inst.loader}-${inst.mcVersion}-${inst.loaderVersion}-installer.jar`);
+    if (!fs.existsSync(file)) await download(installerUrl(inst.loader, inst.mcVersion, inst.loaderVersion), file);
+    return { forge: file };
+  }
   const meta = LOADER_META[inst.loader];
   if (!meta) throw new Error('Загрузчик не поддерживается: ' + inst.loader);
   if (!inst.loaderVersion) {
@@ -129,7 +169,7 @@ async function ensureLoader(inst) {
   const profile = await getJSON(meta.profile(inst.mcVersion, inst.loaderVersion));
   const file = path.join(DATA, 'versions', profile.id, `${profile.id}.json`);
   if (!fs.existsSync(file)) writeJSON(file, profile);
-  return profile.id;
+  return { custom: profile.id };
 }
 
 // Запуск
@@ -145,7 +185,8 @@ async function launch(id) {
   if (!javaPath) {
     javaPath = await ensureJava(DATA, vjson.javaVersion?.component, p => ev('progress', p));
   }
-  const custom = await ensureLoader(inst);
+  const loaderInfo = (await ensureLoader(inst)) || {};
+  const custom = loaderInfo.custom;
 
   const ramMax = inst.ramMax || s.ramMax || autoRam();
   const { Client, Authenticator } = require('minecraft-launcher-core');
@@ -155,6 +196,7 @@ async function launch(id) {
     root: DATA,
     javaPath,
     version: { number: inst.mcVersion, type: vjson.type || 'release', ...(custom ? { custom } : {}) },
+    ...(loaderInfo.forge ? { forge: loaderInfo.forge } : {}),
     memory: { max: `${ramMax}M`, min: `${Math.min(ramMax, inst.ramMin || s.ramMin || 1024)}M` },
     window: { width: s.width, height: s.height },
     customArgs: (inst.jvmArgs || s.jvmArgs || FAST_JVM).split(/\s+/).filter(Boolean),
@@ -166,8 +208,9 @@ async function launch(id) {
   client.on('debug', d => ev('log', String(d)));
   client.on('data', d => ev('log', String(d)));
 
-  ev('status', 'Загрузка файлов игры…');
+  ev('status', loaderInfo.forge ? `Загрузка файлов и установка ${inst.loader === 'forge' ? 'Forge' : 'NeoForge'} (первый запуск — пара минут)…` : 'Загрузка файлов игры…');
   const started = Date.now();
+  lastStart.set(id, started);
   const proc = await client.launch(opts);
   if (!proc) throw new Error('Не удалось запустить игру, подробности в консоли.');
   running.set(id, proc);
@@ -407,6 +450,16 @@ h('agent:create', async (plan, meta = {}) => {
   saveInst(inst);
   send('pack:progress', null);
   return { inst, failed };
+});
+
+// Доктор: разбор вылета и исправления
+h('doctor:diagnose', async (id, consoleText) => {
+  const st = getSettings();
+  return doctor.diagnose({ gameDir: gameDir(id), inst: loadInst(id), since: lastStart.get(id) || 0, consoleText: consoleText || '', apiKey: (st.claudeKey || '').trim(), model: st.aiModel || 'claude-sonnet-5-5' });
+});
+h('doctor:fix', async (id, actions) => {
+  if (running.has(id)) throw new Error('Сначала закрой игру');
+  return doctor.fix({ gameDir: gameDir(id), inst: loadInst(id), actions, saveInst, saveSettings: patch => writeJSON(SETTINGS_FILE, { ...getSettings(), ...patch }) });
 });
 
 // Поделиться

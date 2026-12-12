@@ -6,7 +6,7 @@ const el = html => { const t = document.createElement('template'); t.innerHTML =
 const fmtTime = ms => { const m = Math.floor((ms || 0) / 60000); return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
 const fmtDate = t => t ? new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 const fmtSize = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' МБ' : Math.max(1, Math.round(b / 1024)) + ' КБ';
-const LOADER_NAME = { vanilla: 'Vanilla', fabric: 'Fabric', quilt: 'Quilt' };
+const LOADER_NAME = { vanilla: 'Vanilla', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
 const MR_LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="none" stroke="#1bd96a" stroke-width="2.4"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="#1bd96a" stroke-width="2.4"/></svg>');
 
 const S = { settings: {}, instances: [], selected: null, logs: {}, versions: null, collapsed: JSON.parse(localStorage.collapsed || '{}') };
@@ -352,6 +352,8 @@ async function pageVanilla(page, { setName, ready }) {
         <label class="chk"><input type="radio" name="ld" value="vanilla" checked> Нет</label>
         <label class="chk"><input type="radio" name="ld" value="fabric"> Fabric</label>
         <label class="chk"><input type="radio" name="ld" value="quilt"> Quilt</label>
+        <label class="chk"><input type="radio" name="ld" value="forge"> Forge</label>
+        <label class="chk"><input type="radio" name="ld" value="neoforge"> NeoForge</label>
       </div>
     </div>`;
   let versions = [];
@@ -715,6 +717,72 @@ function flushLogs() {
   logQueue.clear();
 }
 
+// Доктор: при вылете показывает консоль и помощника, который объясняет и чинит
+async function openDoctor(name, id, data) {
+  const m = dialog({
+    title: `${name}: игра вылетела`, wide: true,
+    body: `<div class="doc">
+      <div class="doc-ai">
+        <div class="doc-head"><div class="mascot sm" data-state="think" id="docMascot"><img src="mascot.png" alt=""></div><div><b>Помощник разбирается</b><div class="hint-text" id="docSub">${esc(data.reason || 'Игра закрылась с ошибкой')} · код ${esc(String(data.code))}</div></div></div>
+        <div class="doc-list" id="docList"><div class="typing"><i></i><i></i><i></i></div><div class="hint-text">Читаю отчёт о краше и лог игры…</div></div>
+        <div class="doc-foot">
+          <label class="chk"><input type="checkbox" id="docAuto" ${S.settings.autoFix ? 'checked' : ''}> Исправлять сам при вылетах</label>
+          <div class="row"><button class="btn accent grow" id="docFix" disabled><i class="ic ic-bolt"></i>Исправить</button><button class="btn ok grow" id="docRun"><i class="ic ic-play"></i>Запустить снова</button></div>
+        </div>
+      </div>
+      <div class="doc-con"><div class="doc-con-h"><span>Консоль</span><span class="grow"></span><button class="btn ghost" id="docErr">К ошибке</button><button class="btn ghost" id="docCopy"><i class="ic ic-copy"></i>Копировать</button>${data.crash?.file ? '<button class="btn ghost" id="docRep"><i class="ic ic-folder"></i>Отчёт</button>' : ''}</div><div class="console" id="docCon"></div></div>
+    </div>` });
+  m.body.style.padding = '0';
+  const con = $('#docCon', m.root);
+  const lines = (S.logs[id] || []).slice(-1500);
+  con.innerHTML = lines.map(fmtLog).join('') || '<span style="color:#777">Лог пуст</span>';
+  const firstErr = () => con.querySelector('.err');
+  const toErr = () => { const e = firstErr(); if (e) { e.scrollIntoView({ block: 'center' }); e.classList.add('flash'); } else con.scrollTop = con.scrollHeight; };
+  setTimeout(toErr, 50);
+  $('#docErr', m.root).onclick = toErr;
+  $('#docCopy', m.root).onclick = () => { api.call('clipboard:write', lines.join('\n')); toast('Лог скопирован'); };
+  if ($('#docRep', m.root)) $('#docRep', m.root).onclick = () => api.call('open:file', data.crash.file);
+  $('#docRun', m.root).onclick = () => { m.close(); launchInst(id); };
+  $('#docAuto', m.root).onchange = async e => { S.settings = await api.call('settings:set', { autoFix: e.target.checked }); };
+
+  const list = $('#docList', m.root), fixBtn = $('#docFix', m.root), mascot = $('#docMascot', m.root);
+  let res;
+  try { res = await api.call('doctor:diagnose', id, lines.join('\n')); }
+  catch (e) { list.innerHTML = `<div class="code-bad">Не получилось разобрать: ${esc(e.message)}</div>`; mascot.dataset.state = 'idle'; return; }
+  mascot.dataset.state = 'idle';
+  $('.doc-head b', m.root).textContent = res.problems.some(p => p.actions.length) ? 'Нашёл, в чём дело' : 'Вот что удалось понять';
+  const describe = a => ({ install: `поставить ${a.id}`, update: `обновить ${a.id}`, disable: `выключить ${a.id}`, 'disable-file': `выключить ${a.file}`, ram: `память ${a.mb} МБ`, 'java-auto': 'Java автоматически' })[a.type] || a.type;
+  list.innerHTML = res.problems.map((p, i) => `
+    <label class="doc-p ${p.actions.length ? '' : 'info'}" style="animation-delay:${i * 60}ms">
+      ${p.actions.length ? `<input type="checkbox" data-i="${i}" checked>` : '<i class="ic ic-help"></i>'}
+      <div><b>${esc(p.title)}</b>${p.ai ? ' <em class="ai-tag">Claude</em>' : ''}<div class="hint-text">${esc(p.detail)}</div>
+      ${p.actions.length ? `<div class="doc-acts">${p.actions.map(a => `<span>${esc(describe(a))}</span>`).join('')}</div>` : ''}
+      ${p.link ? `<a class="doc-link" data-u="${esc(p.link)}">Скачать драйвер</a>` : ''}</div>
+    </label>`).join('') + (res.engine === 'rules' && !S.settings.claudeKey ? '<div class="hint-text doc-tip">С ключом Claude в настройках помощник разбирает и редкие ошибки.</div>' : '');
+  list.querySelectorAll('[data-u]').forEach(a => a.onclick = e => { e.preventDefault(); api.call('open:url', a.dataset.u); });
+  const chosen = () => [...list.querySelectorAll('input[data-i]:checked')].flatMap(c => res.problems[+c.dataset.i].actions);
+  const sync = () => { fixBtn.disabled = !chosen().length; };
+  list.onchange = sync; sync();
+
+  const apply = async () => {
+    const actions = chosen(); if (!actions.length) return;
+    fixBtn.disabled = true; fixBtn.innerHTML = '<span class="spin"></span>Исправляю…'; mascot.dataset.state = 'think';
+    try {
+      const r = await api.call('doctor:fix', id, actions);
+      mascot.dataset.state = r.done.length ? 'happy' : 'idle';
+      list.insertAdjacentHTML('beforeend', `<div class="doc-done"><b>${r.done.length ? 'Готово:' : 'Ничего не изменилось'}</b>${r.done.map(t => `<div><i class="ic ic-check"></i>${esc(t)}</div>`).join('')}${r.failed.map(t => `<div class="code-bad">✕ ${esc(t)}</div>`).join('')}${r.undo.length ? '<button class="link" id="docUndo">Отменить изменения</button>' : ''}</div>`);
+      list.scrollTop = list.scrollHeight;
+      fixBtn.innerHTML = '<i class="ic ic-check"></i>Исправлено';
+      $('#docRun', m.root).classList.add('pulse-btn');
+      const u = $('#docUndo', m.root);
+      if (u) u.onclick = async () => { await api.call('doctor:fix', id, r.undo); u.replaceWith(Object.assign(document.createElement('span'), { className: 'hint-text', textContent: 'Изменения отменены' })); };
+      loadInstances();
+    } catch (e) { toast(e.message, true); fixBtn.disabled = false; fixBtn.innerHTML = '<i class="ic ic-bolt"></i>Исправить'; mascot.dataset.state = 'idle'; }
+  };
+  fixBtn.onclick = apply;
+  if (S.settings.autoFix && chosen().length) apply();
+}
+
 function showCrash(name, id, data) {
   const c = data.crash || {};
   const rows = [
@@ -745,7 +813,7 @@ api.on('launch:event', ({ id, kind, data }) => {
   if (kind === 'closed') {
     const code = data && typeof data === 'object' ? data.code : data;
     setStatus(`${name}: игра закрыта`);
-    if (code) showCrash(name, id, typeof data === 'object' ? data : { code });
+    if (code) openDoctor(name, id, typeof data === 'object' ? data : { code });
     loadInstances().then(resetQbButton);
   }
 });
@@ -874,7 +942,7 @@ function showMaps(force) {
 
 // Топ модпаков
 const TOP = { sort: 'downloads', version: '', offset: 0, total: 0, items: [], loaded: false, req: 0, hero: 0, heroTimer: null };
-const PACK_LOADERS = ['fabric', 'quilt'];
+const PACK_LOADERS = ['fabric', 'quilt', 'forge', 'neoforge'];
 
 async function showTop() {
   if (TOP.loaded) return;
@@ -1172,7 +1240,7 @@ async function showAi() {
   const sel = $('#aiVersion');
   const list = ['1.21.1', '1.20.1'];
   try { const latest = (await getVersions()).find(v => v.type === 'release'); if (latest && !list.includes(latest.id)) list.push(latest.id); } catch {}
-  sel.innerHTML = list.map((v, k) => `<option value="${esc(v)}">${esc(v)}${k === 0 ? ' (больше всего модов)' : ''}</option>`).join('');
+  sel.innerHTML = '<option value="auto">Авто</option>' + list.map((v, k) => `<option value="${esc(v)}">${esc(v)}${k === 0 ? ' (больше всего модов)' : ''}</option>`).join('');
   const ta = $('#aiPrompt');
   const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; };
   ta.oninput = fit;
@@ -1236,7 +1304,7 @@ async function sendAi() {
         ? `${added.length ? `<b>Добавил ${added.length}:</b> ${esc(added.slice(0, 8).join(', '))}${added.length > 8 ? '…' : ''}<br>` : ''}${removed.length ? `<b>Убрал ${removed.length}:</b> ${esc(removed.join(', '))}<br>` : ''}Теперь в сборке ${plan.mods.length} модов.`
         : 'Не понял, что поменять. Напиши, например, «добавь мини-карту» или «убери хоррор».';
     } else {
-      reply = `<b>Готово! «${esc(plan.name)}»: ${plan.mods.length} модов.</b> ${plan.summary ? esc(plan.summary) + ' ' : ''}Справа список: лишнее убери крестиком, а если нужно что-то ещё, просто напиши мне.`;
+      reply = `<b>Готово! «${esc(plan.name)}»: ${plan.mods.length} модов.</b> ${plan.summary ? esc(plan.summary) + ' ' : ''}Справа список: лишнее убери крестиком, а если нужно что-то ещё, просто напиши мне.` + (plan.notes || []).map(n => `<div class="ai-note">⚠ ${esc(n)}</div>`).join('');
     }
     aiMsg('bot', reply + `<div class="quick">${AI_REFINE.map(t => `<button>${esc(t)}</button>`).join('')}</div>`);
     $('#aiExamples').innerHTML = '';

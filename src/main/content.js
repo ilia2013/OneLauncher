@@ -98,7 +98,8 @@ async function unpackMrpack(zip, gameDir, progress) {
   let loader = 'vanilla', loaderVersion = null;
   if (deps['fabric-loader']) { loader = 'fabric'; loaderVersion = deps['fabric-loader']; }
   else if (deps['quilt-loader']) { loader = 'quilt'; loaderVersion = deps['quilt-loader']; }
-  else if (deps.forge || deps.neoforge) throw new Error('Модпаки на Forge/NeoForge пока не поддерживаются, нужен модпак на Fabric или Quilt.');
+  else if (deps.neoforge) { loader = 'neoforge'; loaderVersion = deps.neoforge; }
+  else if (deps.forge) { loader = 'forge'; loaderVersion = deps.forge; }
 
   const files = (index.files || []).filter(f => !f.env || f.env.client !== 'unsupported');
   await pool(files, 10, f => download(f.downloads[0], safeJoin(gameDir, f.path), { sha1: f.hashes?.sha1 }),
@@ -114,8 +115,8 @@ async function unpackCurseforge(zip, gameDir, apiKey, progress) {
   let loader = 'vanilla', loaderVersion = null;
   if (ml) {
     const [kind, ...rest] = ml.id.split('-');
-    if (kind === 'fabric' || kind === 'quilt') { loader = kind; loaderVersion = rest.join('-'); }
-    else throw new Error('Модпаки на Forge/NeoForge пока не поддерживаются, нужен модпак на Fabric или Quilt.');
+    if (['fabric', 'quilt', 'forge', 'neoforge'].includes(kind)) { loader = kind; loaderVersion = rest.join('-'); }
+    else throw new Error('Неизвестный загрузчик модпака: ' + ml.id);
   }
   const ids = (man.files || []).filter(f => f.required !== false);
   const H = { 'x-api-key': apiKey };
@@ -211,17 +212,17 @@ function readJarMeta(file, mtime) {
   let meta = null;
   try {
     const zip = new AdmZip(file);
-    let name, version, iconPath, desc;
+    let name, version, iconPath, desc, modId, depends = [];
     const fab = zip.getEntry('fabric.mod.json');
     const qlt = zip.getEntry('quilt.mod.json');
     const toml = zip.getEntry('META-INF/mods.toml') || zip.getEntry('META-INF/neoforge.mods.toml');
     if (fab) {
       const j = JSON.parse(zip.readAsText(fab).replace(/^﻿/, '').replace(/[\u0000-\u001f]+/g, ' '));
-      name = j.name || j.id; version = j.version; desc = j.description;
+      name = j.name || j.id; version = j.version; desc = j.description; modId = j.id; depends = Object.keys(j.depends || {});
       iconPath = typeof j.icon === 'string' ? j.icon : j.icon && Object.values(j.icon).pop();
     } else if (qlt) {
       const j = JSON.parse(zip.readAsText(qlt)).quilt_loader || {};
-      name = j.metadata?.name || j.id; version = j.version; desc = j.metadata?.description;
+      name = j.metadata?.name || j.id; version = j.version; desc = j.metadata?.description; modId = j.id;
       iconPath = typeof j.metadata?.icon === 'string' ? j.metadata.icon : j.metadata?.icon && Object.values(j.metadata.icon).pop();
     } else if (toml) {
       const t = zip.readAsText(toml);
@@ -236,7 +237,7 @@ function readJarMeta(file, mtime) {
       if (e && MIME[ext] && e.header.size < 600000) icon = `data:${MIME[ext]};base64,${e.getData().toString('base64')}`;
     }
     if (version && /\$\{/.test(version)) version = null;
-    meta = { name: name || null, version: version || null, icon, description: desc || null };
+    meta = { name: name || null, version: version || null, icon, description: desc || null, id: modId || null, depends };
   } catch { meta = null; }
   metaCache.set(key, meta);
   return meta;

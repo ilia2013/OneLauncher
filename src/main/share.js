@@ -83,6 +83,8 @@ async function exportMrpack(inst, gameDir, outFile) {
   };
   if (inst.loader === 'fabric') index.dependencies['fabric-loader'] = inst.loaderVersion;
   if (inst.loader === 'quilt') index.dependencies['quilt-loader'] = inst.loaderVersion;
+  if (inst.loader === 'forge') index.dependencies.forge = inst.loaderVersion;
+  if (inst.loader === 'neoforge') index.dependencies.neoforge = inst.loaderVersion;
   for (const f of files) {
     const vf = f.version && f.version.files.find(x => x.hashes.sha1 === f.sha1);
     if (vf) {

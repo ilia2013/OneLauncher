@@ -1,9 +1,9 @@
 {
-  "version": "1.0.7",
+  "version": "1.0.8",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "36114f54641ff274ffe1addbef929bce38885fdde71d79908509418eeb6b4c29",
+  "sha256": "96831063057673bb1ed58d3c67d46d5fc12227e68a25745564fabc9ebada1cec",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "ИИ-сборщик сборок, «Поделиться с другом» (код и .mrpack), крупнее список и поиск, новые анимации"
+  "notes": "Оптимизация в один клик, кнопка «Папка модов»"
 }

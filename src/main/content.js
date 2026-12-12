@@ -51,7 +51,9 @@ async function installProject(inst, gameDir, projectId, type, log = () => {}, fi
     if (versionId) ver = await getJSON(`${MR}/version/${versionId}`);
     else {
       const loader = t === 'mod' ? (inst.loader === 'vanilla' ? null : inst.loader) : null;
-      const list = await versions(pid, { loader, gameVersion: inst.mcVersion });
+      let list = await versions(pid, { loader, gameVersion: inst.mcVersion });
+      // Quilt запускает и моды для Fabric
+      if (!list.length && loader === 'quilt') list = await versions(pid, { loader: 'fabric', gameVersion: inst.mcVersion });
       ver = list.find(v => v.version_type === 'release') || list[0];
     }
     if (!ver) throw new Error(`Нет версии для Minecraft ${inst.mcVersion}${inst.loader !== 'vanilla' ? ' / ' + inst.loader : ''}`);

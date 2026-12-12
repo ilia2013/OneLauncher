@@ -357,6 +357,36 @@ h('dialog:pick', async kind => {
   const p = r.filePaths[0];
   return { path: p, url: 'file://' + p.replace(/\\/g, '/') };
 });
+// Оптимизация в один клик: ставим проверенный набор модов на FPS
+const OPTIMIZE = [
+  { slug: 'sodium', title: 'Sodium', why: 'рендер, главный прирост FPS', clash: /optifabric|optifine|embeddium|rubidium/ },
+  { slug: 'lithium', title: 'Lithium', why: 'быстрее логика мира' },
+  { slug: 'ferrite-core', title: 'FerriteCore', why: 'меньше расход памяти' },
+  { slug: 'modernfix', title: 'ModernFix', why: 'быстрый запуск и меньше памяти' },
+  { slug: 'entityculling', title: 'Entity Culling', why: 'не рисует то, что за стенами' },
+  { slug: 'immediatelyfast', title: 'ImmediatelyFast', why: 'быстрее интерфейс и текст' },
+  { slug: 'dynamic-fps', title: 'Dynamic FPS', why: 'экономит ресурсы, когда игра свёрнута' },
+  { slug: 'krypton', title: 'Krypton', why: 'оптимизация сети' },
+];
+h('inst:optimize', async id => {
+  const inst = loadInst(id);
+  if (inst.loader === 'vanilla') throw new Error('NEED_LOADER');
+  const modsDir = path.join(gameDir(id), 'mods');
+  const have = fs.existsSync(modsDir) ? fs.readdirSync(modsDir).join(' ').toLowerCase() : '';
+  const added = [], skipped = [], unavailable = [];
+  for (const m of OPTIMIZE) {
+    const token = m.slug.replace(/-/g, '');
+    if (have.replace(/[-_ ]/g, '').includes(token) || Object.values(inst.content || {}).some(c => (c.title || '').toLowerCase() === m.title.toLowerCase())) { skipped.push(m.title); continue; }
+    if (m.clash && m.clash.test(have)) { skipped.push(m.title); continue; }
+    send('pack:progress', { task: `Оптимизация: ${m.title}`, current: added.length + skipped.length + unavailable.length, total: OPTIMIZE.length });
+    try { await content.installProject(inst, gameDir(id), m.slug, 'mod'); added.push(m.title); }
+    catch { unavailable.push(m.title); }
+  }
+  saveInst(inst);
+  send('pack:progress', null);
+  return { added, skipped, unavailable };
+});
+
 // ИИ-сборщик
 h('agent:plan', (prompt, opts) => {
   const st = getSettings();

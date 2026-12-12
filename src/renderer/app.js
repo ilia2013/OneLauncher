@@ -211,7 +211,9 @@ function renderSide() {
       ? `<button class="side-btn kill" data-a="kill"><i class="ic ic-stop"></i>Закрыть игру</button>`
       : `<button class="side-btn primary" data-a="play"><i class="ic ic-play"></i>Играть</button>`}
     <button class="side-btn" data-a="edit"><i class="ic ic-edit"></i>Изменить…</button>
+    <button class="side-btn opt" data-a="optimize"><i class="ic ic-bolt"></i>Оптимизировать</button>
     <button class="side-btn" data-a="mods"><i class="ic ic-puzzle"></i>Моды</button>
+    <button class="side-btn" data-a="modsfolder"><i class="ic ic-folder"></i>Папка модов</button>
     <button class="side-btn" data-a="worlds"><i class="ic ic-map"></i>Миры</button>
     <button class="side-btn" data-a="console"><i class="ic ic-term"></i>Консоль</button>
     <div class="side-sep"></div>
@@ -243,6 +245,8 @@ function renderSide() {
       $('[data-s]', m.root).onclick = async () => { const v = $('#gVal', m.root).value.trim(); if (!isGroup && !v) return; await api.call('inst:update', i.id, isGroup ? { group: v } : { name: v }); m.close(); loadInstances(); };
     }
     if (a === 'share') openShare(i);
+    if (a === 'modsfolder') api.call('inst:open', i.id, 'mods');
+    if (a === 'optimize') optimizeInst(i);
     if (a === 'copy') { await safe(() => api.call('inst:copy', i.id), 'Сборка скопирована'); loadInstances(); }
     if (a === 'delete' && await confirmBox(`Удалить сборку «${i.name}» вместе с мирами и модами? Это нельзя отменить.`)) {
       await safe(() => api.call('inst:delete', i.id), 'Сборка удалена'); S.selected = null; loadInstances();
@@ -1009,6 +1013,31 @@ function openPackDetails(h) {
     const inst = await installTopPack(h, e.currentTarget, sel.value);
     if (inst) { m.close(); switchTab('instances'); launchInst(inst.id); }
   };
+}
+
+// Оптимизация
+async function optimizeInst(i) {
+  if (i.running) return toast('Сначала закрой игру', true);
+  if (i.loader === 'vanilla') {
+    const ok = await confirmBox(`«${i.name}» без загрузчика модов. Переключить её на Fabric и поставить моды оптимизации? Миры останутся.`, 'Переключить и оптимизировать');
+    if (!ok) return;
+    await api.call('inst:update', i.id, { loader: 'fabric', loaderVersion: null });
+    await loadInstances();
+  }
+  const b = $('#instSide [data-a="optimize"]');
+  if (b) { b.disabled = true; b.innerHTML = '<span class="spin"></span>Оптимизирую…'; }
+  try {
+    const r = await api.call('inst:optimize', i.id);
+    const m = dialog({ title: 'Оптимизация готова', body: `
+      <div class="share-hero"><div class="so-ic big"><i class="ic ic-bolt"></i></div><div><b>${r.added.length ? `Поставлено модов: ${r.added.length}` : 'Всё уже оптимизировано'}</b><div class="hint-text">Плюс оптимальные настройки Java и память по объёму ОЗУ включены сами.</div></div></div>
+      ${r.added.length ? `<div class="opt-list">${r.added.map(t => `<div><i class="ic ic-check"></i>${esc(t)}</div>`).join('')}</div>` : ''}
+      ${r.skipped.length ? `<div class="hint-text">Уже были: ${esc(r.skipped.join(', '))}</div>` : ''}
+      ${r.unavailable.length ? `<div class="hint-text">Нет версии под ${esc(i.mcVersion)}: ${esc(r.unavailable.join(', '))}</div>` : ''}
+      <div class="hint-text">Ещё больше FPS: в игре «Настройки → Графика» поставь дальность прорисовки 8–12 чанков.</div>`,
+      footer: `<span class="grow"></span><button class="btn ok" data-c>Отлично</button>` });
+    $('[data-c]', m.root).onclick = m.close;
+  } catch (e) { progress(null); toast(e.message, true); }
+  loadInstances();
 }
 
 // Поделиться с другом

@@ -1,6 +1,6 @@
 {
   "name": "onelauncher",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Лаунчер Minecraft",
   "main": "src/main/boot.js",
   "scripts": {

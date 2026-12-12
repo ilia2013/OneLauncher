@@ -76,27 +76,28 @@
     </section>
 
     <section class="view" id="view-ai">
-      <div class="ai-scroll">
-        <div class="ai-hero">
-          <div class="ai-orb"></div>
-          <h1><i class="ic ic-spark"></i>ИИ-сборщик</h1>
-          <p>Опиши, во что хочешь играть, и я соберу модпак: подберу моды, проверю совместимость и создам сборку.</p>
-          <div class="ai-engine" id="aiEngine"></div>
-        </div>
-        <div class="ai-card">
-          <textarea id="aiPrompt" rows="3" placeholder="Например: уютное выживание с фермерством, красивыми биомами и немного магии, чтобы играть с другом"></textarea>
-          <div class="ai-examples" id="aiExamples"></div>
-          <div class="ai-row">
-            <label class="lbl"><span>Версия</span><select id="aiVersion"></select></label>
-            <label class="lbl"><span>Загрузчик</span><select id="aiLoader"><option value="fabric">Fabric</option><option value="quilt">Quilt</option></select></label>
-            <span class="grow"></span>
-            <button class="btn accent ai-go" id="aiGo"><i class="ic ic-spark"></i>Собрать сборку</button>
+      <div class="ai2">
+        <div class="ai-chat">
+          <div class="ai-top">
+            <div class="mascot sm" id="aiAvatar"><img src="mascot.png" alt=""></div>
+            <div class="grow"><div class="ai-ttl">Помощник</div><div class="ai-engine" id="aiEngine"></div></div>
+            <button class="btn ghost" id="aiNew" title="Новый разговор"><i class="ic ic-refresh"></i>Заново</button>
+          </div>
+          <div class="ai-msgs" id="aiMsgs"></div>
+          <div class="ai-input">
+            <div class="ai-examples" id="aiExamples"></div>
+            <div class="ai-box">
+              <textarea id="aiPrompt" rows="1" placeholder="Опиши сборку мечты…"></textarea>
+              <button class="ai-send" id="aiGo" title="Отправить (Enter)"><i class="ic ic-send"></i></button>
+            </div>
+            <div class="ai-opts">
+              <label class="lbl"><span>Minecraft</span><select id="aiVersion"></select></label>
+              <label class="lbl"><span>Загрузчик</span><select id="aiLoader"><option value="fabric">Fabric</option><option value="quilt">Quilt</option></select></label>
+              <span class="grow"></span><span class="hint-text">Enter — отправить · Shift+Enter — новая строка</span>
+            </div>
           </div>
         </div>
-        <div class="ai-work" id="aiWork" hidden>
-          <div class="ai-steps"><div class="ai-sub">Ход работы</div><div id="aiSteps"></div></div>
-          <div class="ai-result" id="aiResult"></div>
-        </div>
+        <div class="ai-pack" id="aiPack"></div>
       </div>
     </section>
 

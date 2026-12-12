@@ -5,12 +5,13 @@ const crypto = require('crypto');
 protocol.registerSchemesAsPrivileged([{ scheme: 'olimg', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const fs = require('fs');
 const path = require('path');
-const { Client, Authenticator } = require('minecraft-launcher-core');
 const { getJSON, download, pool } = require('./net');
 const { ensureJava } = require('./java');
 const content = require('./content');
-const agent = require('./agent');
-const share = require('./share');
+// тяжёлые модули грузим только когда они нужны: лаунчер стартует быстрее
+const lazy = name => { let m; return new Proxy({}, { get: (_, k) => (m ||= require(name))[k] }); };
+const agent = lazy('./agent');
+const share = lazy('./share');
 
 // Пути и настройки
 const ROOT = path.join(app.getPath('appData'), '.onelauncher');
@@ -147,6 +148,7 @@ async function launch(id) {
   const custom = await ensureLoader(inst);
 
   const ramMax = inst.ramMax || s.ramMax || autoRam();
+  const { Client, Authenticator } = require('minecraft-launcher-core');
   const client = new Client();
   const opts = {
     authorization: Authenticator.getAuth((s.username || 'Player').trim()),
@@ -170,6 +172,7 @@ async function launch(id) {
   if (!proc) throw new Error('Не удалось запустить игру, подробности в консоли.');
   running.set(id, proc);
   ev('started', null);
+  send('perf:game', true);
   if (s.closeOnLaunch) win?.minimize();
 
   proc.on('close', code => {
@@ -179,6 +182,7 @@ async function launch(id) {
     let info = null;
     if (code) { try { info = analyzeCrash(gameDir(id), started); } catch {} }
     ev('closed', { code, reason: EXIT_CODES[code] || null, crash: info });
+    send('perf:game', running.size > 0);
     if (s.closeOnLaunch) win?.restore();
   });
 }
@@ -388,9 +392,9 @@ h('inst:optimize', async id => {
 });
 
 // ИИ-сборщик
-h('agent:plan', (prompt, opts) => {
+h('agent:plan', (prompt, opts, current) => {
   const st = getSettings();
-  return agent.buildPlan(prompt, opts, { apiKey: (st.claudeKey || '').trim(), model: st.aiModel || 'claude-sonnet-5-5' }, step => send('agent:step', step));
+  return agent.buildPlan(prompt, opts, { apiKey: (st.claudeKey || '').trim(), model: st.aiModel || 'claude-sonnet-5-5' }, step => send('agent:step', step), current || null);
 });
 h('agent:create', async (plan, meta = {}) => {
   const inst = createInstance({ name: meta.name || plan.name, mcVersion: plan.gameVersion, loader: plan.loader, group: meta.group || 'ИИ-сборки', icon: meta.icon || null });
@@ -529,16 +533,24 @@ app.on('before-quit', () => {
 });
 
 // Окно
+// окно запоминает размер и положение
+const WIN_FILE = path.join(ROOT, 'window.json');
 function createWindow() {
   Menu.setApplicationMenu(null);
+  const b = readJSON(WIN_FILE, {});
   win = new BrowserWindow({
-    width: 1240, height: 780, minWidth: 960, minHeight: 600,
+    width: b.width || 1240, height: b.height || 780, x: b.x, y: b.y, minWidth: 960, minHeight: 600, show: false,
     backgroundColor: '#111922', title: 'OneLauncher',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#0d141b', symbolColor: '#c9d4de', height: 48 },
     icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: true },
   });
+  if (b.maximized) win.maximize();
+  win.once('ready-to-show', () => win.show());
+  let saveT;
+  const saveBounds = () => { clearTimeout(saveT); saveT = setTimeout(() => { if (!win || win.isDestroyed()) return; writeJSON(WIN_FILE, { ...(win.isMaximized() ? readJSON(WIN_FILE, {}) : win.getBounds()), maximized: win.isMaximized() }); }, 400); };
+  win.on('resize', saveBounds); win.on('move', saveBounds);
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   win.webContents.once('did-finish-load', () => {
     try { ofs.rmSync(path.join(UPD_DIR, 'starting.lock'), { force: true }); } catch {}
@@ -552,27 +564,40 @@ function createWindow() {
 }
 
 const IMG_CACHE = path.join(ROOT, 'cache', 'images');
-const IMG_HOSTS = /^https:\/\/([a-z0-9-]+\.)*(modrinth\.com|forgecdn\.net|curseforge\.com|githubusercontent\.com|github\.com|imgur\.com|gitlab\.com|discordapp\.(com|net)|shields\.io|bisecthosting\.com|[a-z0-9.-]+)\//i;
+const imgMem = new Map(); // небольшой кэш в памяти, чтобы не читать диск при каждой прокрутке
 async function handleImage(req) {
   const u = new URL(req.url).searchParams.get('u') || '';
-  if (!/^https:\/\//.test(u) || !IMG_HOSTS.test(u)) return new Response('bad url', { status: 400 });
+  if (!/^https:\/\//.test(u)) return new Response('bad url', { status: 400 });
   const key = crypto.createHash('sha1').update(u).digest('hex');
+  const hit = imgMem.get(key);
+  if (hit) { imgMem.delete(key); imgMem.set(key, hit); return new Response(hit.buf, { headers: { 'Content-Type': hit.type, 'Cache-Control': 'max-age=604800' } }); }
   const file = path.join(IMG_CACHE, key);
-  const metaFile = file + '.type';
+  const remember = (buf, type) => { if (buf.length < 400000) { imgMem.set(key, { buf, type }); if (imgMem.size > 250) imgMem.delete(imgMem.keys().next().value); } };
   try {
-    if (fs.existsSync(file)) return new Response(fs.readFileSync(file), { headers: { 'Content-Type': fs.existsSync(metaFile) ? fs.readFileSync(metaFile, 'utf8') : 'image/png', 'Cache-Control': 'max-age=604800' } });
+    const buf = await fs.promises.readFile(file);
+    const type = await fs.promises.readFile(file + '.type', 'utf8').catch(() => 'image/png');
+    remember(buf, type);
+    return new Response(buf, { headers: { 'Content-Type': type, 'Cache-Control': 'max-age=604800' } });
+  } catch { /* нет в кэше — качаем */ }
+  try {
     const res = await net.fetch(u, { headers: { 'User-Agent': 'Onelove/OneLauncher/1.0.0' } });
     if (!res.ok) return new Response('', { status: res.status });
     const type = res.headers.get('content-type') || 'image/png';
     if (!/^image\//.test(type)) return new Response('', { status: 415 });
     const buf = Buffer.from(await res.arrayBuffer());
-    fs.mkdirSync(IMG_CACHE, { recursive: true });
-    fs.writeFileSync(file, buf); fs.writeFileSync(metaFile, type);
+    await fs.promises.mkdir(IMG_CACHE, { recursive: true });
+    fs.promises.writeFile(file, buf).then(() => fs.promises.writeFile(file + '.type', type)).catch(() => {});
+    remember(buf, type);
     return new Response(buf, { headers: { 'Content-Type': type } });
   } catch (e) { return new Response(String(e.message), { status: 502 }); }
 }
 
-app.whenReady().then(() => {
+// второй запуск лаунчера просто показывает уже открытое окно
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+
+if (gotLock) app.whenReady().then(() => {
   protocol.handle('olimg', handleImage);
   createWindow();
   setTimeout(() => checkForUpdates(), 4000);

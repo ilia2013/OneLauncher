@@ -654,3 +654,90 @@ em.lt { font-size: 12px; padding: 2px 10px; }
 .opt-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .opt-list div { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--field); border: 1px solid var(--border); animation: riseIn .3s var(--ease) both; }
 .opt-list .ic { color: var(--sel-2); width: 14px; height: 14px; }
+
+/* ===== ИИ-помощник v2: чат + маскот ===== */
+.ai2 { height: 100%; display: grid; grid-template-columns: minmax(380px, 1fr) minmax(420px, 1.1fr); gap: 14px; padding: 14px 16px; min-height: 0; }
+.ai-chat, .ai-pack { min-height: 0; background: var(--base); border: 1px solid var(--border); border-radius: 16px; display: flex; flex-direction: column; overflow: hidden; }
+.ai-top { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border); background: linear-gradient(90deg, rgba(217,119,87,.10), transparent 60%); }
+.ai-ttl { font-weight: 700; font-size: 16px; }
+.ai-top .ai-engine { justify-content: flex-start; margin-top: 2px; }
+.ai-engine .eng { padding: 2px 10px; }
+.led { width: 7px; height: 7px; border-radius: 50%; background: #8b9aab; display: inline-block; }
+.eng.on .led { background: #6cc24a; box-shadow: 0 0 8px #6cc24a; animation: ledPulse 2s ease-in-out infinite; }
+@keyframes ledPulse { 50% { opacity: .45; } }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.btn.ghost:hover { background: var(--btn); color: var(--text); }
+
+/* маскот: картинка пользователя, анимации только CSS */
+.mascot { position: relative; display: grid; place-items: center; flex: none; }
+.mascot img { width: 100%; height: 100%; image-rendering: pixelated; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(217,119,87,.35)); transform-origin: 50% 90%; }
+.mascot::after { content: ''; position: absolute; bottom: 4%; left: 22%; right: 22%; height: 8%; border-radius: 50%; background: rgba(0,0,0,.45); filter: blur(2px); z-index: -1; transform-origin: center; }
+.mascot.sm { width: 42px; height: 42px; border-radius: 12px; background: rgba(217,119,87,.12); padding: 4px; }
+.mascot.sm::after, .mascot.xs::after { display: none; }
+.mascot.xs { width: 30px; height: 30px; border-radius: 9px; background: rgba(217,119,87,.12); padding: 3px; align-self: flex-end; }
+.mascot.lg { width: 150px; height: 150px; }
+.mascot img { animation: mIdle 2.6s ease-in-out infinite; }
+.mascot::after { animation: mShadow 2.6s ease-in-out infinite; }
+@keyframes mIdle { 0%, 100% { transform: translateY(0) scale(1, 1); } 45% { transform: translateY(-6%) scale(.98, 1.02); } 55% { transform: translateY(-6%) scale(.98, 1.02); } 90% { transform: translateY(0) scale(1.04, .96); } }
+@keyframes mShadow { 45%, 55% { transform: scaleX(.8); opacity: .6; } }
+.mascot[data-state="think"] img { animation: mThink .5s ease-in-out infinite; }
+@keyframes mThink { 0%, 100% { transform: translate(-4%, 0) rotate(-4deg); } 50% { transform: translate(4%, -8%) rotate(4deg); } }
+.mascot[data-state="happy"] img { animation: mHappy .8s var(--spring) 2; }
+@keyframes mHappy { 0% { transform: translateY(0) scale(1); } 30% { transform: translateY(-22%) scale(.92, 1.08) rotate(-6deg); } 60% { transform: translateY(0) scale(1.1, .9) rotate(4deg); } 100% { transform: none; } }
+
+.ai-msgs { flex: 1; overflow: auto; padding: 16px 14px; display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth; }
+.msg { display: flex; gap: 8px; max-width: 92%; animation: msgIn .35s var(--ease) both; }
+@keyframes msgIn { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+.msg.user { align-self: flex-end; }
+.msg .bubble { padding: 10px 14px; border-radius: 16px; line-height: 1.5; font-size: 14px; word-break: break-word; }
+.msg.bot .bubble { background: #15202b; border: 1px solid var(--border); border-bottom-left-radius: 6px; }
+.msg.user .bubble { background: linear-gradient(135deg, #3d7a2a, #2f6420); color: #f1ffe9; border-bottom-right-radius: 6px; }
+.msg .bubble b { color: #fff; }
+.typing { display: flex; gap: 4px; padding: 4px 0 6px; }
+.typing i { width: 7px; height: 7px; border-radius: 50%; background: #d97757; animation: dot 1s ease-in-out infinite; }
+.typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes dot { 50% { transform: translateY(-5px); opacity: .5; } }
+.steps { display: flex; flex-direction: column; gap: 4px; }
+.steps .st { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 12.5px; animation: msgIn .25s var(--ease) both; }
+.steps .st .ic { width: 13px; height: 13px; flex: none; }
+.steps .st.cur { color: var(--text); }
+.steps .st.cur .ic { color: #d97757; animation: spin 1.2s linear infinite; }
+.steps .st.done .ic { color: var(--sel-2); }
+.msg.folded .steps { max-height: 0; overflow: hidden; }
+.msg.folded .bubble { opacity: .75; font-size: 12.5px; padding: 6px 12px; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.quick button, .ai-examples button { border: 1px solid var(--border); background: var(--field); color: #c3ced8; border-radius: 99px; padding: 5px 11px; cursor: pointer; font-size: 12.5px; transition: border-color .2s, color .2s, transform .2s var(--spring); }
+.quick button:hover, .ai-examples button:hover { border-color: rgba(217,119,87,.6); color: #fff; transform: translateY(-2px); }
+
+.ai-input { border-top: 1px solid var(--border); padding: 10px 12px 12px; background: rgba(13,20,27,.6); }
+.ai-input .ai-examples { margin: 0 0 8px; }
+.ai-input .ai-examples:empty { display: none; }
+.ai-box { display: flex; gap: 8px; align-items: flex-end; background: var(--field); border: 1px solid var(--border); border-radius: 14px; padding: 6px 6px 6px 14px; transition: border-color .2s, box-shadow .25s; }
+.ai-box:focus-within { border-color: rgba(217,119,87,.7); box-shadow: 0 0 0 4px rgba(217,119,87,.14); }
+.ai-box textarea { flex: 1; resize: none; background: transparent; border: 0; outline: none; font-size: 15px; line-height: 1.45; padding: 7px 0; max-height: 140px; color: var(--text); }
+.ai-send { width: 40px; height: 40px; border-radius: 11px; border: 0; cursor: pointer; background: linear-gradient(135deg, #e08a6a, #c4603f); color: #fff; display: grid; place-items: center; transition: transform .15s var(--spring), filter .15s; }
+.ai-send:hover { filter: brightness(1.1); transform: scale(1.06) rotate(-6deg); }
+.ai-send:disabled { filter: grayscale(.8) brightness(.6); transform: none; cursor: default; }
+.ai-send .ic { width: 18px; height: 18px; }
+.ai-opts { display: flex; gap: 12px; align-items: center; margin-top: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.ai-opts select { min-height: 30px; padding: 2px 26px 2px 8px; }
+
+.ai-pack { padding: 0; }
+.pack-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px; gap: 6px; background: radial-gradient(400px 260px at 50% 40%, rgba(217,119,87,.12), transparent 70%); }
+.pack-empty h2 { margin: 18px 0 0; font-size: 20px; }
+.pack-empty p { color: var(--muted); max-width: 360px; line-height: 1.5; margin: 6px 0 0; }
+.pack-head { display: flex; gap: 14px; align-items: flex-start; padding: 16px 16px 12px; border-bottom: 1px solid var(--border); }
+.pack-head .grow { flex: 1; min-width: 0; }
+.pack-count { text-align: center; padding: 8px 14px; border-radius: 12px; background: var(--sel-soft); color: var(--sel-2); }
+.pack-count b { display: block; font-size: 22px; line-height: 1; }
+.pack-count span { font-size: 11px; }
+.ai-pack .ai-mods { flex: 1; overflow: auto; padding: 12px 16px; align-content: start; }
+.ai-pack .ai-miss { padding: 0 16px 8px; }
+.pack-actions { display: flex; gap: 8px; padding: 12px 16px 14px; border-top: 1px solid var(--border); }
+.pack-actions .btn { flex: 1; min-height: 42px; font-size: 14.5px; }
+.ai-mod { animation: riseIn .4s var(--ease) both; }
+.ai-mod img { image-rendering: auto; }
+
+/* экономия ресурсов: лаунчер свёрнут, не в фокусе или идёт игра */
+body.idle *, body.idle *::before, body.idle *::after { animation-play-state: paused !important; }
+body.idle .marquee-track { animation-play-state: paused !important; }

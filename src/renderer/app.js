@@ -1096,89 +1096,155 @@ async function checkClipboard() {
 }
 window.addEventListener('focus', checkClipboard);
 
-// ИИ-сборщик
-const AI = { loaded: false, plan: null, busy: false };
+// экономия ресурсов: декоративные анимации стоят, когда окно не видно, не в фокусе или идёт игра
+const IDLE = { blur: false, hidden: false, game: false };
+const applyIdle = () => document.body.classList.toggle('idle', IDLE.blur || IDLE.hidden || IDLE.game);
+window.addEventListener('blur', () => { IDLE.blur = true; applyIdle(); });
+window.addEventListener('focus', () => { IDLE.blur = false; applyIdle(); });
+document.addEventListener('visibilitychange', () => { IDLE.hidden = document.hidden; applyIdle(); });
+api.on('perf:game', on => { IDLE.game = !!on; applyIdle(); });
+
+// ИИ-помощник: чат, который собирает и правит сборку
+const AI = { loaded: false, plan: null, busy: false, live: null };
 const AI_EXAMPLES = ['Уютное выживание с фермой и красивыми биомами', 'Техника и автоматизация на Create', 'Магия, данжи и боссы', 'Хоррор, чтобы было страшно играть с другом', 'Лёгкая сборка для слабого ноутбука', 'RPG с прокачкой и новыми мобами'];
+const AI_REFINE = ['Добавь больше магии', 'Убери хоррор', 'Добавь мини-карту', 'Сделай легче для слабого ПК'];
+
 function renderAiEngine() {
-  const el2 = $('#aiEngine'); if (!el2) return;
-  el2.innerHTML = S.settings.claudeKey
-    ? '<span class="eng on"><i class="ic ic-spark"></i>Работает агент Claude</span>'
-    : '<span class="eng"><i class="ic ic-spark"></i>Встроенный подбор</span><button class="link" id="aiKey">Подключить Claude для умного агента</button>';
+  const e = $('#aiEngine'); if (!e) return;
+  e.innerHTML = S.settings.claudeKey
+    ? '<span class="eng on"><span class="led"></span>Claude · умный агент</span>'
+    : '<span class="eng"><span class="led"></span>Встроенный подбор</span><button class="link" id="aiKey">подключить Claude</button>';
   const k = $('#aiKey'); if (k) k.onclick = () => openSettings();
+}
+const mascotState = st => { const a = $('#aiAvatar'); if (a) a.dataset.state = st; const b = $('#aiPack .mascot'); if (b) b.dataset.state = st; };
+
+function aiMsg(role, html) {
+  const box = $('#aiMsgs');
+  const m = el(`<div class="msg ${role}">${role === 'bot' ? '<div class="mascot xs"><img src="mascot.png" alt=""></div>' : ''}<div class="bubble">${html}</div></div>`);
+  box.appendChild(m);
+  box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+  return $('.bubble', m);
+}
+function aiGreeting() {
+  $('#aiMsgs').innerHTML = '';
+  aiMsg('bot', `<b>Привет! Я соберу тебе модпак.</b><br>Напиши, во что хочешь играть: жанр, настроение, с друзьями или один, мощный ли компьютер. Потом можно попросить что-то добавить или убрать.`);
+  $('#aiExamples').innerHTML = AI_EXAMPLES.map(t => `<button>${esc(t)}</button>`).join('');
+  AI.plan = null;
+  renderAiPack();
+}
+function renderAiPack() {
+  const box = $('#aiPack');
+  const p = AI.plan;
+  if (!p) {
+    box.innerHTML = `<div class="pack-empty"><div class="mascot lg" data-state="idle"><img src="mascot.png" alt=""></div><h2>Здесь появится сборка</h2><p>Опиши её в чате слева: я подберу моды, проверю совместимость с версией игры и покажу, зачем каждый мод.</p></div>`;
+    return;
+  }
+  box.innerHTML = `
+    <div class="pack-head">
+      <div class="grow"><div class="ai-sub">Minecraft ${esc(p.gameVersion)} · ${LOADER_NAME[p.loader]}</div><input class="ai-name-in" id="aiName" value="${esc(p.name)}" spellcheck="false" />${p.summary ? `<div class="hint-text">${esc(p.summary)}</div>` : ''}</div>
+      <div class="pack-count"><b id="aiCount">${p.mods.length}</b><span>модов</span></div>
+    </div>
+    <div class="ai-mods" id="aiMods"></div>
+    ${p.missing && p.missing.length ? `<div class="hint-text ai-miss">Нет версии под ${esc(p.gameVersion)}: ${esc(p.missing.slice(0, 8).join(', '))}${p.missing.length > 8 ? '…' : ''}</div>` : ''}
+    <div class="pack-actions"><button class="btn accent" id="aiCreate"><i class="ic ic-plus"></i>Создать сборку</button><button class="btn ok" id="aiPlay"><i class="ic ic-play"></i>Создать и играть</button></div>`;
+  p.mods.forEach((m, k) => addAiMod(m, k));
+  $('#aiName').oninput = e => { p.name = e.target.value; };
+  $('#aiCreate').onclick = () => createAiPack(false);
+  $('#aiPlay').onclick = () => createAiPack(true);
+}
+function addAiMod(m, k = 0, live = false) {
+  const grid = $('#aiMods'); if (!grid) return;
+  const c = el(`<div class="ai-mod ${live ? 'pop' : ''}" style="animation-delay:${live ? 0 : Math.min(k, 20) * 25}ms"><img src="${esc(iconSrc(m.icon_url, m.title))}" alt="" loading="lazy"><div><b>${esc(m.title)}</b><span>${esc(m.reason || m.description || '')}</span></div><button title="Убрать" class="ai-x"><i class="ic ic-x"></i></button></div>`);
+  imgFallback($('img', c), m.title);
+  $('.ai-x', c).onclick = () => {
+    if (AI.plan) AI.plan.mods = AI.plan.mods.filter(x => x.id !== m.id);
+    c.classList.add('out'); setTimeout(() => c.remove(), 200);
+    const n = $('#aiCount'); if (n && AI.plan) n.textContent = AI.plan.mods.length;
+  };
+  grid.appendChild(c);
 }
 async function showAi() {
   renderAiEngine();
   if (AI.loaded) return;
   AI.loaded = true;
-  $('#aiExamples').innerHTML = AI_EXAMPLES.map(t => `<button>${esc(t)}</button>`).join('');
-  $('#aiExamples').onclick = e => { const b = e.target.closest('button'); if (b) { $('#aiPrompt').value = b.textContent; $('#aiPrompt').focus(); } };
+  aiGreeting();
+  $('#aiExamples').onclick = e => { const b = e.target.closest('button'); if (b) { $('#aiPrompt').value = b.textContent; sendAi(); } };
   const sel = $('#aiVersion');
   const list = ['1.21.1', '1.20.1'];
   try { const latest = (await getVersions()).find(v => v.type === 'release'); if (latest && !list.includes(latest.id)) list.push(latest.id); } catch {}
-  sel.innerHTML = list.map((v, k) => `<option value="${esc(v)}">${esc(v)}${k === 0 ? ' — больше всего модов' : ''}</option>`).join('');
-  $('#aiPrompt').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#aiGo').click(); };
-  $('#aiGo').onclick = runAi;
+  sel.innerHTML = list.map((v, k) => `<option value="${esc(v)}">${esc(v)}${k === 0 ? ' (больше всего модов)' : ''}</option>`).join('');
+  const ta = $('#aiPrompt');
+  const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; };
+  ta.oninput = fit;
+  ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAi(); } };
+  $('#aiGo').onclick = sendAi;
+  $('#aiNew').onclick = () => { if (!AI.busy) aiGreeting(); };
 }
-function aiStep(st) {
-  const box = $('#aiSteps');
-  if (st.kind === 'found') { addAiMod(st.mod, true); return; }
-  box.querySelector('.ai-st.cur')?.classList.replace('cur', 'done');
+api.on('agent:step', st => {
+  if (!AI.busy || !AI.live) return;
+  if (st.kind === 'found') { AI.found = (AI.found || 0) + 1; const f = AI.live.querySelector('.found-n'); if (f) f.textContent = AI.found; return; }
+  const list = AI.live.querySelector('.steps');
+  list.querySelector('.st.cur')?.classList.replace('cur', 'done');
   const icon = { think: 'spark', search: 'search', say: 'send' }[st.kind] || 'spark';
-  box.insertAdjacentHTML('beforeend', `<div class="ai-st cur k-${st.kind}"><span class="dot"><i class="ic ic-${icon}"></i></span><span>${esc(st.text)}</span></div>`);
-  box.parentElement.scrollTop = box.parentElement.scrollHeight;
-}
-api.on('agent:step', s => { if (AI.busy) aiStep(s); });
-function addAiMod(m, live) {
-  const grid = $('#aiMods'); if (!grid) return;
-  const c = el(`<div class="ai-mod ${live ? 'pop' : ''}" data-id="${esc(m.id)}"><img src="${esc(iconSrc(m.icon_url, m.title))}" alt=""><div><b>${esc(m.title)}</b><span>${esc(m.reason || m.description || '')}</span></div><button title="Убрать" class="ai-x"><i class="ic ic-x"></i></button></div>`);
-  imgFallback($('img', c), m.title);
-  $('.ai-x', c).onclick = () => { if (AI.plan) AI.plan.mods = AI.plan.mods.filter(x => x.id !== m.id); c.classList.add('out'); setTimeout(() => c.remove(), 200); updateAiCount(); };
-  grid.appendChild(c);
-  updateAiCount();
-}
-function updateAiCount() { const n = $('#aiCount'); if (n) n.textContent = AI.plan ? AI.plan.mods.length : $$('#aiMods .ai-mod').length; }
-async function runAi() {
-  const prompt = $('#aiPrompt').value.trim();
-  if (prompt.length < 3) { $('#aiPrompt').focus(); return toast('Опиши, какую сборку хочешь', true); }
-  if (AI.busy) return;
-  AI.busy = true; AI.plan = null;
-  const go = $('#aiGo'); go.disabled = true; go.innerHTML = '<span class="spin"></span>Собираю…';
-  $('#aiWork').hidden = false;
-  $('#aiSteps').innerHTML = '';
-  $('#aiResult').innerHTML = `<div class="ai-res-head"><div><div class="ai-sub">Подобранные моды</div><h2 class="ai-name">Подбираю…</h2></div><span class="ai-badge"><b id="aiCount">0</b> модов</span></div><div class="ai-mods" id="aiMods"></div>`;
+  list.insertAdjacentHTML('beforeend', `<div class="st cur"><i class="ic ic-${icon}"></i><span>${esc(st.text)}</span></div>`);
+  $('#aiMsgs').scrollTop = $('#aiMsgs').scrollHeight;
+});
+async function sendAi() {
+  const ta = $('#aiPrompt');
+  const text = ta.value.trim();
+  if (!text || AI.busy) return;
+  ta.value = ''; ta.style.height = 'auto';
+  aiMsg('user', esc(text));
+  AI.busy = true; AI.found = 0;
+  $('#aiGo').disabled = true; mascotState('think');
+  AI.live = aiMsg('bot', `<div class="typing"><i></i><i></i><i></i></div><div class="steps"></div><div class="hint-text">Найдено модов: <b class="found-n">0</b></div>`);
+  const before = AI.plan;
   try {
-    const plan = await api.call('agent:plan', prompt, { gameVersion: $('#aiVersion').value, loader: $('#aiLoader').value });
+    const opts = before ? { gameVersion: before.gameVersion, loader: before.loader } : { gameVersion: $('#aiVersion').value, loader: $('#aiLoader').value };
+    const plan = await api.call('agent:plan', text, opts, before ? { name: before.name, summary: before.summary, gameVersion: before.gameVersion, loader: before.loader, mods: before.mods } : null);
     AI.plan = plan;
-    aiStep({ kind: 'think', text: `Готово: ${plan.mods.length} модов${plan.missing.length ? `, ${plan.missing.length} не подошли по версии` : ''}` });
-    $('#aiSteps .ai-st.cur')?.classList.replace('cur', 'done');
-    $('#aiMods').innerHTML = '';
-    plan.mods.forEach(m => addAiMod(m));
-    const head = $('.ai-res-head');
-    head.innerHTML = `<div class="grow"><div class="ai-sub">Сборка готова · Minecraft ${esc(plan.gameVersion)} · ${LOADER_NAME[plan.loader]}</div><input class="ai-name-in" id="aiName" value="${esc(plan.name)}" />${plan.summary ? `<div class="hint-text">${esc(plan.summary)}</div>` : ''}</div><span class="ai-badge"><b id="aiCount">${plan.mods.length}</b> модов</span>`;
-    $('#aiResult').insertAdjacentHTML('beforeend', `${plan.missing.length ? `<div class="hint-text ai-miss">Нет версии под ${esc(plan.gameVersion)}: ${esc(plan.missing.slice(0, 8).join(', '))}${plan.missing.length > 8 ? '…' : ''}</div>` : ''}
-      <div class="ai-actions"><button class="btn" id="aiAgain"><i class="ic ic-refresh"></i>Собрать заново</button><span class="grow"></span><button class="btn accent" id="aiCreate"><i class="ic ic-plus"></i>Создать сборку</button><button class="btn ok" id="aiPlay"><i class="ic ic-play"></i>Создать и играть</button></div>`);
-    $('#aiAgain').onclick = runAi;
-    const create = async play => {
-      if (!AI.plan.mods.length) return toast('Список модов пуст', true);
-      $('#aiCreate').disabled = $('#aiPlay').disabled = true;
-      try {
-        const r = await api.call('agent:create', AI.plan, { name: $('#aiName').value.trim() || AI.plan.name });
-        progress(null);
-        if (r.failed.length) toast(`Не удалось поставить: ${r.failed.join(', ')}`, true);
-        S.selected = r.inst.id; await loadInstances();
-        toast(`Сборка «${r.inst.name}» создана`);
-        switchTab('instances');
-        if (play) launchInst(r.inst.id);
-      } catch (e) { progress(null); toast(e.message, true); }
-      $('#aiCreate').disabled = $('#aiPlay').disabled = false;
-    };
-    $('#aiCreate').onclick = () => create(false);
-    $('#aiPlay').onclick = () => create(true);
+    AI.live.querySelector('.typing')?.remove();
+    AI.live.querySelector('.st.cur')?.classList.replace('cur', 'done');
+    AI.live.closest('.msg').classList.add('folded');
+    let reply;
+    if (before) {
+      const had = new Set(before.mods.map(m => m.slug)), now = new Set(plan.mods.map(m => m.slug));
+      const added = plan.mods.filter(m => !had.has(m.slug)).map(m => m.title);
+      const removed = before.mods.filter(m => !now.has(m.slug)).map(m => m.title);
+      reply = (added.length || removed.length)
+        ? `${added.length ? `<b>Добавил ${added.length}:</b> ${esc(added.slice(0, 8).join(', '))}${added.length > 8 ? '…' : ''}<br>` : ''}${removed.length ? `<b>Убрал ${removed.length}:</b> ${esc(removed.join(', '))}<br>` : ''}Теперь в сборке ${plan.mods.length} модов.`
+        : 'Не понял, что поменять. Напиши, например, «добавь мини-карту» или «убери хоррор».';
+    } else {
+      reply = `<b>Готово! «${esc(plan.name)}»: ${plan.mods.length} модов.</b> ${plan.summary ? esc(plan.summary) + ' ' : ''}Справа список: лишнее убери крестиком, а если нужно что-то ещё, просто напиши мне.`;
+    }
+    aiMsg('bot', reply + `<div class="quick">${AI_REFINE.map(t => `<button>${esc(t)}</button>`).join('')}</div>`);
+    $('#aiExamples').innerHTML = '';
+    renderAiPack();
+    mascotState('happy'); setTimeout(() => mascotState('idle'), 1600);
   } catch (e) {
-    aiStep({ kind: 'say', text: 'Ошибка: ' + e.message });
-    toast(e.message, true);
+    AI.live.querySelector('.typing')?.remove();
+    aiMsg('bot', `<span class="code-bad">Не получилось: ${esc(e.message)}</span>`);
+    mascotState('idle');
   }
-  AI.busy = false; go.disabled = false; go.innerHTML = '<i class="ic ic-spark"></i>Собрать сборку';
+  AI.busy = false; AI.live = null; $('#aiGo').disabled = false;
+}
+$('#aiMsgs')?.addEventListener('click', e => { const b = e.target.closest('.quick button'); if (b) { $('#aiPrompt').value = b.textContent; sendAi(); } });
+async function createAiPack(play) {
+  const p = AI.plan;
+  if (!p || !p.mods.length) return toast('Список модов пуст', true);
+  $('#aiCreate').disabled = $('#aiPlay').disabled = true;
+  mascotState('think');
+  try {
+    const r = await api.call('agent:create', { gameVersion: p.gameVersion, loader: p.loader, name: p.name, mods: p.mods.map(m => ({ id: m.id, title: m.title, versionId: m.versionId })) }, { name: (p.name || '').trim() || 'ИИ-сборка' });
+    progress(null);
+    if (r.failed.length) toast(`Не удалось поставить: ${r.failed.join(', ')}`, true);
+    S.selected = r.inst.id; await loadInstances();
+    toast(`Сборка «${r.inst.name}» создана`);
+    switchTab('instances');
+    if (play) launchInst(r.inst.id);
+  } catch (e) { progress(null); toast(e.message, true); }
+  mascotState('idle');
+  const c = $('#aiCreate'), pl = $('#aiPlay'); if (c) c.disabled = false; if (pl) pl.disabled = false;
 }
 
 /* ---------- Бегущая строка ---------- */

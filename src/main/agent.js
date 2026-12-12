@@ -34,7 +34,7 @@ const hitsFor = async ({ query = '', cats = [], gameVersion, loader, limit = 8 }
   return r.hits.filter(h => !(h.categories || []).includes('library'));
 };
 
-async function localPlan(prompt, { gameVersion, loader }, step) {
+async function localPlan(prompt, { gameVersion, loader }, step, extraOnly = false) {
   const p = prompt.toLowerCase();
   const small = /лёгк|легк|малень|мінім|миним|простая|ванил/.test(p);
   const big = /больш|велик|хардкор|много|огромн|все подряд/.test(p);
@@ -43,9 +43,12 @@ async function localPlan(prompt, { gameVersion, loader }, step) {
   step({ kind: 'think', text: themes.length ? `Понял запрос: ${themes.map(t => (t.cats || t.queries)[0]).join(', ')}` : 'Особых тем не нашёл — соберу сбалансированную сборку для выживания' });
   const picked = new Map();
   const add = (slug, reason) => { if (!picked.has(slug)) picked.set(slug, reason); };
-  BASE.forEach(s => add(s, 'Оптимизация: больше FPS и меньше лагов'));
-  if (!small) QOL.forEach(s => add(s, 'Удобство: еда, подсказки, рецепты'));
-  const work = themes.length ? themes : [{ cats: ['adventure'] }, { cats: ['worldgen'] }, { cats: ['decoration'] }];
+  if (!extraOnly) {
+    BASE.forEach(s => add(s, 'Оптимизация: больше FPS и меньше лагов'));
+    if (!small) QOL.forEach(s => add(s, 'Удобство: еда, подсказки, рецепты'));
+  }
+  const fallback = extraOnly ? words(prompt).slice(0, 3).map(w => ({ queries: [w] })) : [{ cats: ['adventure'] }, { cats: ['worldgen'] }, { cats: ['decoration'] }];
+  const work = themes.length ? themes : fallback;
   for (const t of work) {
     for (const query of t.queries || []) {
       step({ kind: 'search', text: `Ищу «${query}»` });
@@ -76,13 +79,16 @@ const TOOLS = [
   },
 ];
 
-async function claudePlan(prompt, { gameVersion, loader }, apiKey, model, step) {
+async function claudePlan(prompt, { gameVersion, loader }, apiKey, model, step, current) {
   const system = `Ты собираешь модпаки для Minecraft ${gameVersion} на загрузчике ${loader}. Пользователь описывает, какую игру хочет. ` +
     `Ищи моды инструментом search_modrinth (используй только slug из результатов поиска, ничего не выдумывай). ` +
     `Всегда добавляй основу оптимизации (sodium, lithium, ferrite-core, entityculling, immediatelyfast) и modmenu, если пользователь не просит иначе. ` +
     `Не добавляй библиотеки — зависимости ставятся автоматически. Подбирай 15–40 модов, которые хорошо сочетаются и не дублируют друг друга. ` +
     `Сделай 4–10 поисков, затем вызови submit_modpack. Причины пиши коротко, на языке пользователя.`;
-  const messages = [{ role: 'user', content: prompt }];
+  const intro = current
+    ? `Текущая сборка «${current.name}»: ${current.mods.map(m => m.slug).join(', ')}.\nИзмени её по просьбе: ${prompt}\nВерни ПОЛНЫЙ итоговый список через submit_modpack (оставь подходящие моды, убери лишние, добавь новые).`
+    : prompt;
+  const messages = [{ role: 'user', content: intro }];
   for (let turn = 0; turn < 14; turn++) {
     step({ kind: 'think', text: turn ? 'Думаю дальше…' : 'Читаю твой запрос…' });
     const res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -140,7 +146,49 @@ async function resolve(mods, { gameVersion, loader }, step) {
   return { mods: out, missing };
 }
 
-async function buildPlan(prompt, opts, { apiKey, model }, step) {
+const STOP = new Set(['мод', 'моды', 'модов', 'всё', 'все', 'это', 'эти', 'него', 'нее', 'ещё', 'еще', 'больше', 'меньше', 'пожалуйста', 'надо', 'нужно', 'сборку', 'сборки']);
+const words = t => t.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(w => w.length >= 3 && !STOP.has(w));
+
+// правка готовой сборки без ключа: «убери хоррор», «добавь магии»
+async function localRefine(prompt, opts, current, step) {
+  const p = prompt.toLowerCase();
+  let mods = [...current.mods];
+  const removed = [];
+  const rm = p.match(/(?:убери|удали|без|убрать|удалить|не надо|прибери|прибрати|видали)\s+(.+?)(?:[,.;]| и (?:добав|ещё|еще)|$)/);
+  if (rm) {
+    const ws = words(rm[1]).map(w => w.slice(0, Math.max(4, w.length - 2)));
+    // «хоррор» -> ещё и horror, cave dweller: моды часто описаны по-английски
+    for (const t of THEMES) if (t.keys.some(k => ws.some(w => w.startsWith(k) || k.startsWith(w)))) ws.push(...(t.queries || []), ...(t.cats || []));
+    mods = mods.filter(m => {
+      const hay = `${m.title} ${m.slug} ${m.reason}`.toLowerCase();
+      const hit = ws.some(w => hay.includes(w));
+      if (hit) removed.push(m.title);
+      return !hit;
+    });
+    step({ kind: 'think', text: removed.length ? `Убираю: ${removed.join(', ')}` : 'Не нашёл, что убрать' });
+  }
+  let added = [];
+  if (/добав|ещё|еще|больше|хочу|плюс|додай|більше/.test(p) || !rm) {
+    const extra = await localPlan(prompt, opts, step, true);
+    const have = new Set(mods.map(m => m.slug));
+    const r = await resolve(extra.mods.filter(m => !have.has(m.slug)), opts, step);
+    added = r.mods;
+    mods = mods.concat(added);
+  }
+  return { ...current, mods, changes: { added: added.map(m => m.title), removed } };
+}
+
+async function buildPlan(prompt, opts, { apiKey, model }, step, current = null) {
+  if (current && !apiKey) return localRefine(prompt, opts, current, step);
+  if (current && apiKey) {
+    const raw = await claudePlan(prompt, opts, apiKey, model, step, current);
+    const known = new Map(current.mods.map(m => [m.slug, m]));
+    const keep = raw.mods.filter(m => known.has(m.slug)).map(m => ({ ...known.get(m.slug), reason: m.reason || known.get(m.slug).reason }));
+    const fresh = await resolve(raw.mods.filter(m => !known.has(m.slug)), opts, step);
+    const mods = keep.concat(fresh.mods);
+    const removed = current.mods.filter(m => !mods.some(x => x.slug === m.slug)).map(m => m.title);
+    return { ...current, name: raw.name || current.name, summary: raw.summary || current.summary, mods, missing: fresh.missing, changes: { added: fresh.mods.map(m => m.title), removed } };
+  }
   const raw = apiKey ? await claudePlan(prompt, opts, apiKey, model, step) : await localPlan(prompt, opts, step);
   step({ kind: 'think', text: `Проверяю совместимость ${raw.mods.length} модов с ${opts.gameVersion} ${opts.loader}` });
   const r = await resolve(raw.mods, opts, step);

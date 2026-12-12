@@ -1,9 +1,9 @@
 {
-  "version": "1.3.0",
+  "version": "1.3.1",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "43a224268c13c48dfcd222babfa40238d4d3bc045af02de794bd5cd24f800605",
+  "sha256": "167fd6fa8fbd2ccf9a1d77fbd239d4d7ef6106012aa0d21eb55e99a45a048ba2",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Полный редизайн: боковое меню, главная страница, карточки сборок, отдельная страница сборки, новый каталог и помощник"
+  "notes": "Игра с другом через интернет: кнопка «С другом» на странице сборки, адрес мира ловится сам, друг заходит в один клик"
 }

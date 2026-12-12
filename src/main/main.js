@@ -173,7 +173,7 @@ async function ensureLoader(inst) {
 }
 
 // Запуск
-async function launch(id) {
+async function launch(id, extra = {}) {
   if (running.has(id)) throw new Error('Сборка уже запущена');
   const inst = loadInst(id);
   const s = getSettings();
@@ -203,10 +203,23 @@ async function launch(id) {
     // cwd = папка сборки: многие моды (FancyMenu и др.) пишут файлы по относительным путям
     overrides: { gameDirectory: gameDir(id), cwd: gameDir(id), maxSockets: 32, detached: false },
   };
+  // сразу зайти к другу на сервер
+  if (extra.join) {
+    const [host, port] = String(extra.join).trim().split(':');
+    if (hasQuickPlay(inst.mcVersion)) opts.quickPlay = { type: 'multiplayer', identifier: port ? `${host}:${port}` : host };
+    else opts.customLaunchArgs = ['--server', host, '--port', port || '25565'];
+  }
 
   client.on('progress', p => ev('progress', { task: translateTask(p.type), current: p.task, total: p.total }));
   client.on('debug', d => ev('log', String(d)));
-  client.on('data', d => ev('log', String(d)));
+  client.on('data', d => {
+    const line = String(d);
+    ev('log', line);
+    // e4mc пишет в лог публичный адрес открытого мира
+    const m = line.match(/Domain assigned: ([a-z0-9.-]+\.[a-z]{2,})|hosted on domain \[([a-z0-9.-]+\.[a-z]{2,})\]/i);
+    if (m) ev('host', m[1] || m[2]);
+    if (/no longer publicly hosted/i.test(line)) ev('host', null);
+  });
 
   ev('status', loaderInfo.forge ? `Загрузка файлов и установка ${inst.loader === 'forge' ? 'Forge' : 'NeoForge'} (первый запуск — пара минут)…` : 'Загрузка файлов игры…');
   const started = Date.now();
@@ -303,7 +316,34 @@ h('inst:copy', id => {
   saveInst(full); return full;
 });
 h('inst:open', (id, sub = '') => { const p = path.join(gameDir(id), sub); fs.mkdirSync(p, { recursive: true }); return shell.openPath(p); });
-h('inst:launch', id => launch(id));
+h('inst:launch', (id, extra) => launch(id, extra || {}));
+
+// --quickPlayMultiplayer есть с 1.20, в старых версиях заходим через --server
+function hasQuickPlay(v) {
+  const m = String(v).match(/^(\d+)\.(\d+)/);
+  if (!m) return true;
+  const a = +m[1], b = +m[2];
+  return a > 1 || b >= 20;
+}
+
+// Игра с другом через интернет: e4mc даёт публичный адрес, LAN World Plug-n-Play разрешает вход с офлайн-ником
+const FRIEND_MODS = [{ slug: 'e4mc', title: 'e4mc', token: 'e4mc' }, { slug: 'mcwifipnp', title: 'LAN World Plug-n-Play', token: 'mcwifipnp' }];
+h('friend:setup', async id => {
+  const inst = loadInst(id);
+  if (inst.loader === 'vanilla') throw new Error('NEED_LOADER');
+  const modsDir = path.join(gameDir(id), 'mods');
+  const have = fs.existsSync(modsDir) ? fs.readdirSync(modsDir).join(' ').toLowerCase() : '';
+  const added = [], unavailable = [];
+  for (const m of FRIEND_MODS) {
+    if (have.includes(m.token)) continue;
+    send('pack:progress', { task: `Игра с другом: ${m.title}`, current: added.length + unavailable.length, total: FRIEND_MODS.length });
+    try { await content.installProject(inst, gameDir(id), m.slug, 'mod'); added.push(m.title); }
+    catch { unavailable.push(m.title); }
+  }
+  saveInst(inst);
+  send('pack:progress', null);
+  return { added, unavailable, ready: !unavailable.includes('e4mc') };
+});
 h('inst:kill', id => { running.get(id)?.kill(); return true; });
 
 h('inst:files', (id, folder) => {
@@ -440,7 +480,7 @@ h('agent:plan', (prompt, opts, current) => {
   return agent.buildPlan(prompt, opts, { apiKey: (st.claudeKey || '').trim(), model: st.aiModel || 'claude-sonnet-5-5' }, step => send('agent:step', step), current || null);
 });
 h('agent:create', async (plan, meta = {}) => {
-  const inst = createInstance({ name: meta.name || plan.name, mcVersion: plan.gameVersion, loader: plan.loader, group: meta.group || 'ИИ-сборки', icon: meta.icon || null });
+  const inst = createInstance({ name: meta.name || plan.name, mcVersion: plan.gameVersion, loader: plan.loader, group: meta.group || '', icon: meta.icon || null });
   const gd = gameDir(inst.id);
   const failed = [];
   await pool(plan.mods, 4, async m => {

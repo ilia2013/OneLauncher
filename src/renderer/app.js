@@ -9,7 +9,7 @@ const fmtSize = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' МБ' : Math.max
 const LOADER_NAME = { vanilla: 'Vanilla', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
 const MR_LOGO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="none" stroke="#1bd96a" stroke-width="2.4"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="#1bd96a" stroke-width="2.4"/></svg>');
 
-const S = { settings: {}, instances: [], selected: null, logs: {}, versions: null, collapsed: JSON.parse(localStorage.collapsed || '{}') };
+const S = { settings: {}, instances: [], selected: null, logs: {}, host: {}, versions: null, collapsed: JSON.parse(localStorage.collapsed || '{}') };
 
 function toast(msg, err = false) {
   const t = el(`<div class="toast ${err ? 'err' : ''}">${esc(msg)}</div>`);
@@ -316,6 +316,7 @@ function renderInstanceHeader() {
       </div>
       <div class="ip-actions">
         ${i.running ? '<button class="btn danger lg" data-a="kill"><i class="ic ic-stop"></i>Закрыть игру</button>' : '<button class="btn primary lg" data-a="play"><i class="ic ic-play"></i>Играть</button>'}
+        <button class="btn lg" data-a="friend"><i class="ic ic-userplus"></i>С другом</button>
         <button class="btn icon" data-a="folder" title="Открыть папку"><i class="ic ic-folder"></i></button>
         <button class="btn icon" data-a="share" title="Поделиться с другом"><i class="ic ic-share"></i></button>
         <button class="btn icon" data-a="more" title="Ещё"><i class="ic ic-more"></i></button>
@@ -329,6 +330,7 @@ function renderInstanceHeader() {
     if (a === 'kill') api.call('inst:kill', i.id);
     if (a === 'folder') api.call('inst:open', i.id);
     if (a === 'share') openShare(i);
+    if (a === 'friend') openFriend(i);
     if (a === 'more') popMenu(e.target.closest('[data-a]'), [
       { icon: 'bolt', label: 'Оптимизировать', run: () => optimizeInst(i) },
       { icon: 'folder', label: 'Папка модов', run: () => api.call('inst:open', i.id, 'mods') },
@@ -367,23 +369,26 @@ async function showInstTab(k) {
 }
 
 async function paneOverview({ pane, alive }, i) {
-  pane.innerHTML = `<div class="ov-stats">
+  pane.innerHTML = `${S.host[i.id] ? hostBox(i) : ''}<div class="ov-stats">
       <div class="stat"><span>Моды</span><b id="ovMods">…</b></div>
       <div class="stat"><span>Миры</span><b id="ovWorlds">…</b></div>
       <div class="stat"><span>Скриншоты</span><b id="ovShots">…</b></div>
       <div class="stat"><span>В игре</span><b>${i.playTime ? fmtTime(i.playTime) : '0 мин'}</b></div>
     </div>
     <div class="ov-grid">
+      <button class="ov-act" data-o="friend"><i class="ic ic-userplus"></i><b>Играть с другом</b><span>Через интернет, без настройки роутера</span></button>
       <button class="ov-act" data-o="download"><i class="ic ic-download"></i><b>Скачать моды</b><span>Каталог Modrinth под эту версию</span></button>
       <button class="ov-act" data-o="optimize"><i class="ic ic-bolt"></i><b>Оптимизировать</b><span>Моды на FPS в один клик</span></button>
       <button class="ov-act" data-o="share"><i class="ic ic-share"></i><b>Поделиться с другом</b><span>Код сборки или файл .mrpack</span></button>
-      <button class="ov-act" data-o="worlds"><i class="ic ic-map"></i><b>Добавить карту</b><span>Импорт мира из .zip</span></button>
     </div>
     <div class="sec-h small"><h3>Последние добавленные моды</h3><button class="link" data-o="mods">Все моды</button></div>
     <div class="ov-mods" id="ovList"></div>`;
   pane.onclick = e => {
     const o = e.target.closest('[data-o]')?.dataset.o; if (!o) return;
     if (o === 'download') openDownloader(i, 'mod', () => showInstTab('overview'));
+    if (o === 'friend') openFriend(i);
+    if (o === 'copyhost') copyHost(i, false);
+    if (o === 'invitehost') copyHost(i, true);
     if (o === 'optimize') optimizeInst(i);
     if (o === 'share') openShare(i);
     if (o === 'worlds') safe(() => api.call('inst:addLocal', i.id, 'saves')).then(r => r?.length && toast('Мир добавлен: ' + r.join(', ')));
@@ -787,12 +792,12 @@ function paneInstSettings({ pane }, i) {
 }
 
 // Запуск
-async function launchInst(id) {
+async function launchInst(id, extra) {
   const i = S.instances.find(x => x.id === id);
   if (!i || i.running) return;
   S.logs[id] = [];
-  setStatus(`Запуск «${i.name}»…`);
-  try { await api.call('inst:launch', id); }
+  setStatus(extra?.join ? `«${i.name}»: захожу к другу на ${extra.join}…` : `Запуск «${i.name}»…`);
+  try { await api.call('inst:launch', id, extra || null); }
   catch (e) { toast('Ошибка запуска: ' + e.message, true); setStatus('Ошибка запуска'); progress(null); pushLog(id, 'ОШИБКА: ' + e.message); }
 }
 function setStatus(t) { $('#statusText').textContent = t; }
@@ -922,7 +927,9 @@ api.on('launch:event', ({ id, kind, data }) => {
   if (kind === 'progress') progress(data);
   if (kind === 'log') pushLog(id, data);
   if (kind === 'started') { progress(null); setStatus(`${name}: игра запущена`); loadInstances().then(resetQbButton); }
+  if (kind === 'host') onHost(id, data);
   if (kind === 'closed') {
+    if (S.host[id]) onHost(id, null);
     const code = data && typeof data === 'object' ? data.code : data;
     setStatus(`${name}: игра закрыта`);
     if (code) openDoctor(name, id, typeof data === 'object' ? data : { code });
@@ -1248,6 +1255,105 @@ async function optimizeInst(i) {
   loadInstances();
 }
 
+
+// Игра с другом
+const ADDR_RE = /^[a-z0-9.-]+\.[a-z]{2,}(:\d{1,5})?$|^\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?$/i;
+function hostBox(i) {
+  return `<div class="host-box"><div class="hb-dot"></div><div class="grow"><b>Мир открыт для друга</b><div class="hint-text">Отправь этот адрес. Друг вставит его в лаунчер или в игре: «Сетевая игра» → «Прямое подключение».</div></div>
+    <code class="hb-addr">${esc(S.host[i.id])}</code><button class="btn" data-o="copyhost"><i class="ic ic-copy"></i>Адрес</button><button class="btn primary" data-o="invitehost"><i class="ic ic-send"></i>Приглашение</button></div>`;
+}
+async function copyHost(i, full) {
+  const addr = S.host[i.id]; if (!addr) return;
+  let text = addr;
+  if (full) {
+    let code = '';
+    try { code = (await api.call('share:code', i.id)).code; } catch {}
+    const url = await api.call('share:launcherUrl');
+    text = `Заходи ко мне в Minecraft!\nАдрес: ${addr}\n\nУ кого есть OneLauncher: скопируй это сообщение и открой лаунчер, он сам предложит зайти.${code ? `\nЕсли у тебя нет моей сборки «${i.name}», сначала поставь её по коду:\n${code}` : ''}\n\nЛаунчер: ${url}`;
+  }
+  await api.call('clipboard:write', text);
+  toast(full ? 'Приглашение скопировано, отправь его другу' : 'Адрес скопирован');
+}
+function onHost(id, addr) {
+  if (addr) S.host[id] = addr; else delete S.host[id];
+  const i = S.instances.find(x => x.id === id);
+  if (addr && i) {
+    const b = updateBanner(`<i class="ic ic-userplus"></i><span>Мир «${esc(i.name)}» открыт для друга<br><b>${esc(addr)}</b></span><button class="btn accent" data-inv>Приглашение</button><button class="btn" data-cp>Адрес</button>`);
+    $('[data-inv]', b).onclick = () => copyHost(i, true);
+    $('[data-cp]', b).onclick = () => { copyHost(i, false); updateBanner(null); };
+  } else if ($('#updBanner')?.textContent.includes('открыт для друга')) updateBanner(null);
+  if (NAV.page === 'instance' && NAV.arg?.id === id && NAV.arg.tab === 'overview') showInstTab('overview');
+}
+
+async function prepareFriend(i) {
+  if (i.loader === 'vanilla') {
+    const ok = await confirmBox(`В «${i.name}» нет загрузчика модов, а для игры через интернет нужен маленький мод. Переключить сборку на Fabric? Миры останутся.`, 'Переключить на Fabric');
+    if (!ok) return null;
+    await api.call('inst:update', i.id, { loader: 'fabric', loaderVersion: null });
+    await loadInstances();
+  }
+  const r = await api.call('friend:setup', i.id);
+  progress(null);
+  if (!r.ready) { toast(`Для Minecraft ${i.mcVersion} на ${LOADER_NAME[i.loader]} нет мода e4mc. Выбери другую версию игры.`, true); return null; }
+  if (r.unavailable.length) toast(`Не нашёл под эту версию: ${r.unavailable.join(', ')}. Друг сможет зайти, только если у него лицензия.`, true);
+  return r;
+}
+
+function openFriend(i, mode = 'host', presetAddr = '') {
+  if (!i) return toast('Сначала создай сборку', true);
+  const m = dialog({ title: 'Играть с другом', body: `
+    <div class="seg fr-seg"><button data-m="host">Я создаю мир</button><button data-m="join">Захожу к другу</button></div>
+    <div class="fr-pane" data-p="host">
+      <div class="fr-steps">
+        <div><em>1</em><div><b>Подготовка</b><span>Лаунчер поставит в «${esc(i.name)}» два мода: e4mc открывает мир в интернет без настройки роутера, LAN World Plug-n-Play пускает игроков без лицензии.</span></div></div>
+        <div><em>2</em><div><b>Открой мир для друга</b><span>Зайди в мир, нажми Esc → «Открыть для сети». Поставь «Онлайн-режим: Выключен» и нажми «Открыть мир».</span></div></div>
+        <div><em>3</em><div><b>Отправь адрес</b><span>Лаунчер сам поймает адрес вида <code>что-то.e4mc.link</code> и предложит скопировать приглашение.</span></div></div>
+      </div>
+      <div class="hint-text">У друга должна быть такая же сборка. Если её нет, отправь ему код через «Поделиться», приглашение тоже его содержит.</div>
+    </div>
+    <div class="fr-pane" data-p="join">
+      <label class="field"><span>Адрес мира друга</span><input type="text" id="frAddr" placeholder="например, cool-name.eu.e4mc.link" spellcheck="false" value="${esc(presetAddr)}"></label>
+      <label class="field"><span>Сборка</span><select id="frInst">${S.instances.map(x => `<option value="${esc(x.id)}" ${x.id === i.id ? 'selected' : ''}>${esc(x.name)} · ${esc(x.mcVersion)} ${LOADER_NAME[x.loader]}</option>`).join('')}</select></label>
+      <div class="hint-text">Выбери ту же сборку, что у друга: та же версия Minecraft и те же моды. Игра запустится и сразу подключится.</div>
+    </div>`,
+    footer: `<button class="btn" data-share><i class="ic ic-share"></i>Поделиться сборкой</button><span class="grow"></span><button class="btn" data-c>Отмена</button><button class="btn primary" data-go2><i class="ic ic-play"></i><span>Подготовить и играть</span></button>` });
+  const R = m.root;
+  const set = k => {
+    mode = k;
+    $$('.fr-seg button', R).forEach(b => b.classList.toggle('on', b.dataset.m === k));
+    $$('.fr-pane', R).forEach(p => p.hidden = p.dataset.p !== k);
+    $('[data-go2] span', R).textContent = k === 'host' ? 'Подготовить и играть' : 'Подключиться';
+    $('[data-share]', R).hidden = k !== 'host';
+    if (k === 'join') setTimeout(() => $('#frAddr', R).focus(), 50);
+  };
+  $$('.fr-seg button', R).forEach(b => b.onclick = () => set(b.dataset.m));
+  $('[data-c]', R).onclick = m.close;
+  $('[data-share]', R).onclick = () => { m.close(); openShare(i); };
+  $('#frAddr', R).onkeydown = e => { if (e.key === 'Enter') $('[data-go2]', R).click(); };
+  $('[data-go2]', R).onclick = async e => {
+    const btn = e.currentTarget;
+    let target = i, extra = null;
+    if (mode === 'join') {
+      const addr = $('#frAddr', R).value.trim().replace(/^.*?:\/\//, '').replace(/\/.*$/, '');
+      if (!ADDR_RE.test(addr)) { toast('Вставь адрес, который прислал друг', true); return; }
+      target = S.instances.find(x => x.id === $('#frInst', R).value) || i;
+      extra = { join: addr };
+    }
+    if (target.running) { toast('Эта сборка уже запущена. Закрой игру и попробуй снова.', true); return; }
+    btn.disabled = true; $('span', btn).textContent = 'Готовлю…';
+    try {
+      const r = await prepareFriend(target);
+      if (!r) { btn.disabled = false; set(mode); return; }
+      m.close();
+      const fresh = S.instances.find(x => x.id === target.id) || target;
+      go('instance', { id: fresh.id });
+      launchInst(fresh.id, extra);
+      if (mode === 'host') toast('Игра запускается. Зайди в мир и открой его для сети (Esc → «Открыть для сети»).');
+    } catch (er) { progress(null); toast(er.message, true); btn.disabled = false; set(mode); }
+  };
+  set(mode);
+}
+
 // Поделиться с другом
 async function inviteText(code, name) {
   const url = await api.call('share:launcherUrl');
@@ -1293,6 +1399,14 @@ let lastClip = '';
 async function checkClipboard() {
   try {
     const t = await api.call('clipboard:read');
+    const addr = t && t.trim().match(/^[a-z0-9-]+(\.[a-z0-9-]+)*\.e4mc\.link$/i);
+    if (addr && addr[0] !== lastClip && localStorage['clipSeen'] !== addr[0] && !Object.values(S.host).includes(addr[0])) {
+      lastClip = addr[0]; localStorage['clipSeen'] = addr[0];
+      const b = updateBanner(`<i class="ic ic-userplus"></i><span>Друг прислал адрес мира <b>${esc(addr[0])}</b></span><button class="btn accent" data-j>Зайти</button><button class="btn" data-no>Не сейчас</button>`);
+      $('[data-j]', b).onclick = () => { updateBanner(null); openFriend(S.instances.find(x => x.id === S.selected) || S.instances[0], 'join', addr[0]); };
+      $('[data-no]', b).onclick = () => updateBanner(null);
+      return;
+    }
     const m = t && t.match(/OL1:[A-Za-z0-9_-]{8,}/);
     if (!m || m[0] === lastClip || localStorage['clipSeen'] === m[0]) return;
     lastClip = m[0]; localStorage['clipSeen'] = m[0];

@@ -729,3 +729,21 @@ em.vt.alpha, em.vt.beta { background: var(--warn-soft); color: var(--warn); }
 /* экономия ресурсов: окно свёрнуто, не в фокусе или идёт игра */
 body.idle *, body.idle *::before, body.idle *::after { animation-play-state: paused !important; }
 .bottom-row .row { flex-wrap: nowrap; }
+
+/* игра с другом */
+.fr-seg { align-self: flex-start; }
+.fr-pane { display: flex; flex-direction: column; gap: 14px; }
+.fr-steps { display: flex; flex-direction: column; gap: 4px; }
+.fr-steps > div { display: flex; gap: 14px; padding: 12px 14px; border-radius: var(--r); background: var(--s2); border: 1px solid var(--line); }
+.fr-steps em { font-style: normal; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 12.5px; flex: none; }
+.fr-steps b { display: block; font-weight: 600; margin-bottom: 3px; }
+.fr-steps span { color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+.fr-steps code, .hb-addr { font: 12px "JetBrains Mono", Consolas, monospace; background: var(--s3); padding: 1px 6px; border-radius: 5px; color: var(--text); }
+.host-box { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--r); background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.host-box b { font-weight: 650; }
+.hb-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(43, 212, 125, .2); flex: none; animation: breathe 2s ease-in-out infinite; }
+.hb-addr { padding: 6px 10px; font-size: 13px; user-select: text; }
+.upd-banner { flex-wrap: wrap; }
+.upd-banner > span { flex: 1 1 calc(100% - 34px); }
+.upd-banner > .btn { height: 30px; font-size: 12.5px; }
+.upd-banner > .btn:first-of-type { margin-left: 30px; }

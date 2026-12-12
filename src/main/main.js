@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net, clipboard } = require('electron');
 const crypto = require('crypto');
 
 // olimg:// отдаёт картинки с Modrinth/CurseForge через кэш на диске
@@ -6,9 +6,11 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'olimg', privileges: { standard:
 const fs = require('fs');
 const path = require('path');
 const { Client, Authenticator } = require('minecraft-launcher-core');
-const { getJSON, download } = require('./net');
+const { getJSON, download, pool } = require('./net');
 const { ensureJava } = require('./java');
 const content = require('./content');
+const agent = require('./agent');
+const share = require('./share');
 
 // Пути и настройки
 const ROOT = path.join(app.getPath('appData'), '.onelauncher');
@@ -18,7 +20,7 @@ const TMP = path.join(ROOT, 'tmp');
 const SETTINGS_FILE = path.join(ROOT, 'settings.json');
 [ROOT, DATA, INSTANCES, TMP].forEach(d => fs.mkdirSync(d, { recursive: true }));
 
-const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, closeOnLaunch: false, accent: '#1bd96a' };
+const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5' };
 const readJSON = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } };
 const writeJSON = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
 // ключ CurseForge по умолчанию (свой ключ из настроек важнее)
@@ -355,6 +357,54 @@ h('dialog:pick', async kind => {
   const p = r.filePaths[0];
   return { path: p, url: 'file://' + p.replace(/\\/g, '/') };
 });
+// ИИ-сборщик
+h('agent:plan', (prompt, opts) => {
+  const st = getSettings();
+  return agent.buildPlan(prompt, opts, { apiKey: (st.claudeKey || '').trim(), model: st.aiModel || 'claude-sonnet-5-5' }, step => send('agent:step', step));
+});
+h('agent:create', async (plan, meta = {}) => {
+  const inst = createInstance({ name: meta.name || plan.name, mcVersion: plan.gameVersion, loader: plan.loader, group: meta.group || 'ИИ-сборки', icon: meta.icon || null });
+  const gd = gameDir(inst.id);
+  const failed = [];
+  await pool(plan.mods, 4, async m => {
+    try { await content.installProject(inst, gd, m.id, 'mod', () => {}, m.versionId); }
+    catch { failed.push(m.title); }
+  }, (d, t) => send('pack:progress', { task: 'Ставлю моды', current: d, total: t }));
+  saveInst(inst);
+  send('pack:progress', null);
+  return { inst, failed };
+});
+
+// Поделиться
+const LAUNCHER_URL = 'https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe';
+async function withLoaderVersion(inst) {
+  if (inst.loader !== 'vanilla' && !inst.loaderVersion) { await ensureLoader(inst); }
+  return inst;
+}
+h('share:code', async id => share.makeCode(await withLoaderVersion(loadInst(id)), gameDir(id)));
+h('share:parse', code => share.parseCode(code));
+h('share:import', async (code, meta = {}) => {
+  const d = share.parseCode(code);
+  const inst = createInstance({ name: meta.name || d.name, mcVersion: d.mcVersion, loader: d.loader, loaderVersion: d.loaderVersion, group: meta.group || 'От друзей' });
+  try {
+    await share.installVersions(inst, gameDir(inst.id), d.versions, p => send('pack:progress', p));
+  } catch (e) { fs.rmSync(instDir(inst.id), { recursive: true, force: true }); throw e; }
+  saveInst(inst);
+  send('pack:progress', null);
+  return inst;
+});
+h('share:mrpack', async id => {
+  const inst = await withLoaderVersion(loadInst(id));
+  const r = await dialog.showSaveDialog(win, { defaultPath: `${inst.name.replace(/[<>:"/\\|?*]/g, '_')}.mrpack`, filters: [{ name: 'Модпак Modrinth', extensions: ['mrpack'] }] });
+  if (r.canceled) return null;
+  const res = await share.exportMrpack(inst, gameDir(id), r.filePath);
+  shell.showItemInFolder(r.filePath);
+  return { ...res, file: r.filePath };
+});
+h('share:launcherUrl', () => LAUNCHER_URL);
+h('clipboard:read', () => clipboard.readText().slice(0, 20000));
+h('clipboard:write', text => { clipboard.writeText(String(text)); return true; });
+
 h('open:url', url => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
 h('open:root', () => shell.openPath(ROOT));
 h('open:file', f => { if (f && path.resolve(f).startsWith(INSTANCES)) shell.openPath(f); return true; });

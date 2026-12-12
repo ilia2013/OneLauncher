@@ -1,9 +1,9 @@
 {
-  "version": "1.0.6",
+  "version": "1.0.7",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "ec36546367b41706fa1774606474dd1c9427d62bc2adacbe15d4bbb6bef53253",
+  "sha256": "36114f54641ff274ffe1addbef929bce38885fdde71d79908509418eeb6b4c29",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
-  "setupSha256": "976d7b7bf7f530ed50d4570a954f6028be5020964c89db02f43b2eb29e124631",
-  "notes": "Новая страница «Топ» с лучшими модпаками, новый дизайн каталога: баннеры, галерея, версии"
+  "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
+  "notes": "ИИ-сборщик сборок, «Поделиться с другом» (код и .mrpack), крупнее список и поиск, новые анимации"
 }

@@ -780,3 +780,4 @@ body.idle *, body.idle *::before, body.idle *::after { animation-play-state: pau
 .fr-row.playing .fr-ava i { background: var(--link); }
 .btn.icon.sm-i { width: 34px; height: 34px; border-radius: 8px; }
 @media (max-width: 1100px) { .fr-top { grid-template-columns: 1fr; } }
+.ai-understood { margin-bottom: 8px; padding: 8px 11px; border-radius: 9px; background: var(--s3); color: var(--text-2); font-size: 12.5px; line-height: 1.5; }

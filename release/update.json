@@ -1,9 +1,9 @@
 {
-  "version": "1.4.0",
+  "version": "1.4.1",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "8f6cad01636d8cdbce1acd671f123e3d080c9e7fa9c6319955c524866d88f5a4",
+  "sha256": "bf832ae8c81bf9b03f8c628b575945de8b57ec88a12e34214a091ec1c4a85704",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Друзья: добавляй по коду, смотри, кто в сети и кто открыл мир, заходи к другу одной кнопкой"
+  "notes": "Помощник понимает твои слова: разбирает каждый кусок запроса, понимает «без» и «не надо», ищет моды по тому, что ты написал"
 }

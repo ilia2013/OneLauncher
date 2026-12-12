@@ -63,18 +63,106 @@ const DICT = [
   [['деревн', 'жител', 'сельск'], 'villagers'], [['кровь', 'кровав'], 'blood'], [['паук', 'павук'], 'spider'], [['чудовищ', 'монстр'], 'monsters'],
 ];
 const translit = w => w.replace(/./g, c => ({ а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sch', ы: 'y', э: 'e', ю: 'yu', я: 'ya', і: 'i', ї: 'i', є: 'e', ь: '', ъ: '' })[c] ?? c);
-const GENERIC = /^(сборк|збірк|выжив|вижив|игра|грат|играт|хочу|чтоб|чтобы|было|про|для|с|и|или|модпак|майнкрафт|minecraft|немного|много|очень|друг|друз|вместе|один|красив|уют)/;
-function specificQueries(prompt) {
-  const ws = allWords(prompt);
-  const out = [];
-  for (const [stems, en] of DICT) { const st = stems.find(x => hasStem(ws, x)); if (st) out.push({ q: en, word: ws.find(w => w.startsWith(st.trim())) }); }
-  // незнакомые слова: если похоже на латиницу/имя — ищем как есть и транслитом
-  for (const w of words(prompt)) {
-    if (GENERIC.test(w) || THEMES.some(t => t.keys.some(k => w.startsWith(k))) || DICT.some(([st]) => st.some(x => w.startsWith(x)))) continue;
-    if (/^[a-z0-9]+$/.test(w)) out.push({ q: w, word: w });
-    else if (w.length >= 6) out.push({ q: translit(w), word: w });
+// ===== Понимание запроса без ключа =====
+// основа слова (рус/укр) -> английские слова, которыми моды описаны на Modrinth; t — связанная тема
+const LEX = [
+  // действия
+  [['лета', 'летат', 'полет', 'літа', 'політ', 'крыль', 'крил'], ['flying', 'wings']],
+  [['строи', 'постро', 'будува', 'стро'], ['building'], 'build'], [['копа', 'шахт', 'добыв', 'руд'], ['mining', 'ores']],
+  [['стреля', 'стріля', 'огнестр', 'пушк', 'ружь', 'пистол', 'винтов', 'зброя', 'гвинтів', 'автоматы', 'автомата'], ['guns', 'firearms']],
+  [['езди', 'їзди', 'катат', 'ездить'], ['vehicles', 'riding']], [['плава', 'плыть', 'нырян'], ['swimming', 'underwater']],
+  [['готов', 'кулин', 'кухн', 'рецеп', 'готува'], ['cooking', 'food'], 'food'], [['торгов', 'торгу', 'купи', 'прода', 'магазин', 'деньг', 'монет', 'гроші', 'экономик'], ['economy', 'trading', 'coins']],
+  [['прируч', 'приручи', 'питом', 'домашн', 'приручен'], ['taming', 'pets']], [['выращ', 'сажа', 'урож', 'огород', 'грядк', 'ферм', 'вирощ'], ['farming', 'crops'], 'food'],
+  [['охот', 'полюв'], ['hunting']], [['рыбал', 'рыб', 'рибал', 'риб'], ['fishing', 'fish']], [['исслед', 'путешеств', 'подорож', 'досліджув'], ['exploration'], 'adventure'],
+  [['сража', 'драк', 'бить', 'битв', 'бой', 'бої', 'воева', 'війн', 'войн'], ['combat', 'battle'], 'rpg'], [['прокач', 'уров', 'навык', 'скилл', 'рівн'], ['skills', 'leveling', 'rpg'], 'rpg'],
+  [['колдо', 'заклин', 'чарува', 'магі', 'маги', 'волшеб'], ['magic', 'spells'], 'magic'], [['автомат', 'механиз', 'механі', 'техн', 'завод', 'фабрик', 'індустр', 'индустр', 'электр', 'енерг', 'энерг'], ['technology', 'automation', 'machines'], 'tech'],
+  [['хран', 'сундук', 'склад', 'инвентар', 'рюкзак', 'скрин'], ['storage', 'backpacks'], 'storage'], [['телепорт'], ['teleport', 'waystones']],
+  [['выжив', 'вижив'], ['survival']], [['хардкор'], ['hardcore', 'difficulty']], [['сложн', 'складн', 'трудн'], ['difficulty', 'challenge']],
+  [['говор', 'голос', 'общ', 'войс', 'спілкув'], ['voice chat']], [['танц', 'эмоц', 'жест'], ['emotes']],
+  // существа
+  [['дракон'], ['dragons', 'dragon']], [['сиреноголов', 'сирен'], ['siren head']], [['херобрин'], ['herobrine']], [['зомби', 'зомбі'], ['zombie', 'zombies']],
+  [['скелет'], ['skeleton']], [['крипер'], ['creeper']], [['эндермен', 'эндер', 'енд'], ['enderman', 'end']], [['варден'], ['warden']],
+  [['призрак', 'привид', 'дух'], ['ghost', 'spirits']], [['вампир', 'вампір'], ['vampire', 'vampirism']], [['оборот', 'вервольф', 'перевертн'], ['werewolf']],
+  [['ведьм', 'відьм'], ['witch']], [['демон', 'бес', 'чорт', 'черт'], ['demon']], [['ангел'], ['angel']], [['монстр', 'чудовищ', 'чудовиськ'], ['monsters']],
+  [['динозавр', 'ящер'], ['dinosaurs', 'prehistoric']], [['покемон'], ['pokemon', 'cobblemon']], [['животн', 'звер', 'звір', 'твар'], ['animals', 'wildlife'], 'mobs'],
+  [['лошад', 'коня', 'кони', 'коне', 'кінь', 'коні'], ['horses']], [['кошк', 'котик', 'коты', 'кіт', 'коти'], ['cats']], [['собак', 'пёс', 'псов', 'пес', 'щен'], ['dogs']],
+  [['птиц', 'птах'], ['birds']], [['паук', 'павук'], ['spider']], [['акул'], ['shark']], [['медвед', 'ведмед'], ['bear']], [['волк', 'вовк'], ['wolf']],
+  [['гном', 'дварф'], ['dwarves']], [['эльф', 'ельф'], ['elves']], [['орк'], ['orcs']], [['робот'], ['robots']], [['инопланет', 'пришел', 'нло', 'прибульц'], ['aliens', 'ufo']],
+  [['жител', 'деревн', 'селян', 'сел'], ['villagers', 'villages']], [['босс', 'бос'], ['bosses'], 'adventure'], [['моб'], ['mobs'], 'mobs'],
+  [['фнаф', 'фредди', 'аниматрон'], ['fnaf', 'animatronics']], [['аниме', 'аніме'], ['anime']], [['ниндзя'], ['ninja']], [['самура'], ['samurai']],
+  [['рыцар', 'лицар'], ['knights', 'medieval']], [['викинг', 'вікінг'], ['vikings']], [['пират', 'пірат'], ['pirates']], [['ковбо', 'дикий запад'], ['western', 'cowboy']],
+  // мир и места
+  [['замок', 'замки', 'замк', 'фортец', 'крепост'], ['castles']], [['город', 'міст', 'мисто'], ['cities', 'towns']], [['деревн'], ['villages']],
+  [['данж', 'подземел', 'підземел'], ['dungeons'], 'adventure'], [['пещер', 'печер'], ['caves'], 'world'], [['горы', 'гори', 'горн', 'скал'], ['mountains'], 'world'],
+  [['лес', 'ліс', 'джунгл'], ['forest', 'trees'], 'world'], [['пустын', 'пустел'], ['desert']], [['океан', 'море', 'морск'], ['ocean'], 'world'],
+  [['подвод', 'підвод', 'под водой'], ['underwater', 'ocean']], [['остров', 'острів'], ['islands']], [['скайблок'], ['skyblock']],
+  [['небес', 'облак', 'хмар', 'небо'], ['sky', 'floating islands']], [['незер', 'преисподн', 'ад', 'пекл'], ['nether']], [['энд', 'край'], ['end dimension']],
+  [['биом', 'біом'], ['biomes'], 'world'], [['генерац', 'ландшафт', 'рельеф'], ['world generation', 'terrain'], 'world'], [['измерен', 'вимір'], ['dimensions']],
+  [['космос', 'космич', 'планет', 'луна', 'місяц', 'марс'], ['space', 'planets']], [['ракет'], ['rockets', 'space']],
+  [['зим', 'снег', 'сніг', 'холод', 'мороз'], ['winter', 'snow']], [['летн', 'літн', 'тропик'], ['summer', 'tropical']], [['осен', 'осін'], ['autumn', 'fall']],
+  [['погод', 'дожд', 'дощ', 'гроз', 'шторм', 'торнадо'], ['weather', 'storms']], [['сезон', 'времена года', 'пори року'], ['seasons']],
+  [['новогод', 'рождеств', 'новоріч', 'різдв'], ['christmas']], [['хэллоуин', 'хеллоуин', 'хелловін'], ['halloween']],
+  [['апокал', 'постапок', 'конец света'], ['apocalypse', 'post apocalyptic']], [['закулис', 'бэкрумс', 'бекрумс', 'backrooms'], ['backrooms']],
+  [['средневек', 'середньов'], ['medieval']], [['ядер', 'радиац', 'радіац'], ['nuclear', 'radiation']], [['кровь', 'кров', 'кровав'], ['blood', 'gore']],
+  // вещи
+  [['меч', 'мечи', 'оружи', 'оруж', 'клинк', 'топор', 'сокир'], ['weapons', 'swords'], 'rpg'], [['брон', 'доспех', 'обладун'], ['armor']], [['лук', 'стрел', 'арбалет'], ['bows', 'archery']],
+  [['зель', 'алхим', 'зілл'], ['potions', 'alchemy']], [['мебел', 'мебл', 'меблі', 'интерьер', 'декор'], ['furniture', 'decoration'], 'build'], [['дом', 'хат', 'будин'], ['houses', 'building'], 'build'],
+  [['свет', 'освещ', 'фонар', 'світл', 'ліхтар'], ['lighting', 'lights']], [['машин', 'автомоб', 'тачк'], ['cars', 'vehicles']], [['поезд', 'потяг', 'рельс', 'железн'], ['trains', 'railways']],
+  [['самол', 'літак', 'авиац'], ['planes', 'aircraft']], [['корабл', 'лодк', 'човн', 'судн'], ['ships', 'boats']], [['танк'], ['tanks']], [['вертол'], ['helicopter']],
+  [['еда', 'еду', 'їж', 'їжа', 'продукт'], ['food'], 'food'], [['квест', 'задани', 'завдан'], ['quests']], [['карта', 'карту', 'карты', 'карти', 'миникарт', 'мінікарт', 'навигац'], ['minimap', 'map'], 'map'],
+  [['сюжет', 'истори', 'історі'], ['story', 'lore']], [['паркур'], ['parkour']], [['мини-игр', 'миниигр', 'міні-ігр'], ['minigames']],
+  // настроение и вид
+  [['страш', 'хоррор', 'хорор', 'жутк', 'жуть', 'жах', 'пугающ', 'ужас', 'стрем'], ['horror', 'scary'], 'horror'], [['уют', 'спокой', 'затиш', 'чил', 'расслаб', 'мирн'], ['cozy', 'peaceful'], 'cozy'],
+  [['красив', 'граф', 'шейдер', 'реалист', 'атмосф', 'гарн'], ['shaders', 'graphics', 'realistic'], 'pretty'], [['приключ', 'пригод'], ['adventure'], 'adventure'],
+  [['реализм', 'реалист', 'реаліст'], ['realism', 'realistic']], [['весел', 'смешн', 'прикол', 'смішн'], ['funny', 'fun']], [['мультяш', 'мультик', 'мультфильм'], ['cartoon']],
+  [['друз', 'друг', 'вместе', 'разом', 'кооп', 'мультиплеер', 'сервер'], ['multiplayer'], 'friends'],
+];
+// слова-связки, которые сами по себе ничего не значат
+const FILLER_EXACT = new Set('и й в на с з со а но по к у о от из за до что що как як мне мені мой моя мои меня мене я ты ти он они вони его його их їх все всё усе про для где де чем там тут это эт це игра игры игру игре гра гри грати играть играю мод моды модов модами чтоб чтобы щоб есть є был была были было будет буде хочу хочеться хочется надо треба нужно нужен нужна только лише тільки просто типа типу очень дуже много багато немного трохи можно можна тоже також также ещё еще ще разные різні всякие какой какие який які побольше поменьше'.split(' '));
+const FILLER = { test: w => FILLER_EXACT.has(w) || /^(сборк|збірк|модпак|майнкрафт|minecraft|сдела|зроб|собер|збер|добав|дода|чтото|щось|нибуд|небуд|лучш|кращ|найкращ|самы[йме])/.test(w) };
+// короткая основа совпадает только с короткими формами: «ад» — да, «адрес» — нет
+const matchStem = (w, s) => w.startsWith(s) && (s.length >= 4 || w.length <= s.length + (s.length === 3 ? 3 : 2));
+const NEG = /^(без|не|нет|ні|ни|никак|ніяк|никаких|ніяких|кроме|крім|убери|прибери|без|исключи|without|no|not)$/;
+
+// разбор: чего хочет игрок, чего не хочет; каждый кусок со своими английскими словами для поиска
+function understand(prompt) {
+  const p = prompt.toLowerCase().replace(/ё/g, 'е');
+  const parts = p.split(/([,.;!?\n]+|\s(?:и|й|та|а|но|але|плюс|также|також|ещё|еще)\s)/);
+  const wants = [], avoid = [];
+  let prevAvoid = false;
+  for (let k = 0; k < parts.length; k += 2) {
+    const cl = parts[k].trim(), delim = (parts[k - 1] || '').trim();
+    const ws = cl.replace(/[^\p{L}\p{N} -]/gu, ' ').split(/\s+/).filter(Boolean);
+    if (!ws.length) continue;
+    const negAt = ws.findIndex(w => NEG.test(w));
+    let isAvoid = negAt >= 0 && negAt < ws.length - 1;
+    const content = ws.filter((w, i) => !NEG.test(w) && !FILLER.test(w) && w.length >= 3 && (!isAvoid || i > negAt));
+    if (!content.length) continue;
+    // «без магии и хоррора»: голое слово после «и» продолжает список «без»
+    if (negAt < 0 && prevAvoid && /^(и|й|та)$/.test(delim) && content.length === ws.length && ws.length <= 2) isAvoid = true;
+    const en = [], terms = [], themes = new Set();
+    for (const w of content) {
+      // берём самое длинное совпадение: «драконах» — это драконы, а не «драка»
+      let best = 0, hit = [];
+      for (const ent of LEX) { const l = Math.max(0, ...ent[0].filter(s => matchStem(w, s)).map(s => s.length)); if (l > best) { best = l; hit = [ent]; } else if (l && l === best) hit.push(ent); }
+      if (hit.length) { for (const [, e, t] of hit.slice(0, 2)) { en.push(...e); if (t) themes.add(t); } terms.push(hit[0][1][0]); }
+      else if (/^[a-z0-9-]{3,}$/.test(w)) { en.push(w); terms.push(w); }
+      else if (w.length >= 5) { const tr = translit(w); en.push(tr); terms.push(tr); }
+    }
+    for (const t of THEMES) if (t.keys.some(k2 => content.some(w => w.startsWith(k2)))) themes.add(t.id);
+    const item = { text: content.join(' '), en: [...new Set(en)].slice(0, 8), terms: [...new Set(terms)], themes: [...themes] };
+    if (!item.en.length && !item.themes.length) continue;
+    (isAvoid ? avoid : wants).push(item);
+    prevAvoid = isAvoid;
   }
-  return out.filter((x, i) => out.findIndex(y => y.q === x.q) === i).slice(0, 6);
+  const only = /(^|\s)(только|тільки|лише|only)(\s|$)/.test(p);
+  return { wants, avoid, only };
+}
+
+const GENERIC = /^(сборк|збірк|выжив|вижив|игра|грат|играт|хочу|чтоб|чтобы|было|про|для|с|и|или|модпак|майнкрафт|minecraft|немного|много|очень|друг|друз|вместе|один|красив|уют)/;
+// конкретные вещи из запроса (не общие темы): по ним выбираем версию игры и загрузчик
+function specificQueries(prompt) {
+  return understand(prompt).wants.filter(w => w.terms.length && !w.themes.length).map(w => ({ q: w.terms[0], word: w.text })).slice(0, 5);
 }
 
 const STOP = new Set(['мод', 'моды', 'модов', 'всё', 'все', 'это', 'эти', 'него', 'нее', 'ещё', 'еще', 'больше', 'меньше', 'пожалуйста', 'надо', 'нужно', 'сборку', 'сборки', 'хочу', 'добавь', 'убери']);
@@ -100,35 +188,57 @@ async function whereElse(sq, loader, gameVersion) {
 async function localCandidates(prompt, { gameVersion, loader, target }, step, extraOnly = false, notes = []) {
   const p = prompt.toLowerCase();
   const weak = /слаб|ноут|лаг|фпс|fps|оптимиз|lite|лёгк|легк/.test(p);
-  let themes = themesOf(prompt);
-  if (!themes.length && !extraOnly && !specificQueries(prompt).length) themes = THEMES.filter(t => ['adventure', 'world', 'build', 'food'].includes(t.id));
-  step({ kind: 'think', text: themes.length ? `Темы сборки: ${themes.map(t => t.name).join(', ')}` : 'Ищу моды по твоим словам' });
+  const u = understand(prompt);
+  const avoidThemes = new Set(u.avoid.flatMap(a => a.themes));
+  let themes = THEMES.filter(t => u.wants.some(w => w.themes.includes(t.id)) && !avoidThemes.has(t.id));
+  if (!u.wants.length && !extraOnly) themes = THEMES.filter(t => ['adventure', 'world', 'build', 'food'].includes(t.id) && !avoidThemes.has(t.id));
+  const said = [];
+  if (u.wants.length) said.push('хочешь: ' + u.wants.map(w => `«${w.text}»`).join(', '));
+  if (u.avoid.length) said.push('не нужно: ' + u.avoid.map(w => `«${w.text}»`).join(', '));
+  step({ kind: 'think', text: said.length ? `Понял так: ${said.join('; ')}` : 'Конкретики в запросе нет, соберу сбалансированную сборку' });
 
+  const blocked = new Set(THEMES.filter(t => avoidThemes.has(t.id)).flatMap(t => t.mods));
   const list = [];
-  const add = (slug, reason) => { if (!list.some(x => x.slug === slug)) list.push({ slug, reason }); };
+  const add = (slug, reason) => { if (!blocked.has(slug) && !list.some(x => x.slug === slug)) list.push({ slug, reason }); };
   if (!extraOnly) {
     (loader === 'forge' ? BASE_FORGE.concat('modmenu') : BASE).forEach(s => add(s, 'Основа: больше FPS и меньше лагов'));
     if (weak) LIGHT.forEach(s => add(s, 'Для слабого ПК: ещё больше FPS'));
   }
-  // то, о чём игрок попросил конкретно («сиреноголовый», «пираты»): ищем на Modrinth и ставим в начало
-  for (const sq of specificQueries(prompt)) {
-    step({ kind: 'search', text: `Ищу моды про «${sq.word}» (${sq.q})` });
-    const hits = await hitsFor({ query: sq.q, gameVersion, loader, limit: 6 }).catch(() => []);
-    const good = hits.filter(h => (h.title + ' ' + h.description + ' ' + h.slug).toLowerCase().includes(sq.q.split(' ')[0]));
-    (good.length ? good : hits.slice(0, 2)).slice(0, 2).forEach(h => add(h.slug, `Про «${sq.word}»`));
-    if (!good.length) notes.push(await whereElse(sq, loader, gameVersion));
+  // сначала то, что игрок написал своими словами: ищем на Modrinth по каждому куску запроса
+  const perWant = Math.max(3, Math.ceil((target * (u.only ? 0.9 : 0.55)) / Math.max(1, u.wants.length)));
+  // общие слова («выживание», «приключения») закрывают готовые темы, искать стоит конкретику
+  const GENERIC_EN = new Set(['survival', 'multiplayer', 'adventure', 'building', 'food', 'cooking', 'cozy', 'technology', 'magic', 'combat', 'exploration', 'furniture', 'shaders', 'farming', 'storage', 'weapons', 'skills', 'mobs', 'animals', 'biomes', 'world generation', 'horror']);
+  for (const w of u.wants) {
+    w.terms = w.terms.filter(t => !GENERIC_EN.has(t) || !w.themes.length);
+    if (!w.terms.length) continue;
+    step({ kind: 'search', text: `Ищу по твоим словам «${w.text}»: ${w.terms.join(', ')}` });
+    const pool = new Map();
+    const queries = [w.terms.slice(0, 2).join(' '), ...w.terms, ...w.en.filter(e => !w.terms.includes(e)).slice(0, 2)];
+    for (const q of [...new Set(queries)]) for (const h of await hitsFor({ query: q, gameVersion, loader, limit: 20 }).catch(() => [])) pool.set(h.slug, h);
+    const terms = w.terms.map(e => e.split(' ')[0].replace(/s$/, ''));
+    const syn = w.en.map(e => e.split(' ')[0].replace(/s$/, '')).filter(e => !terms.includes(e));
+    const scored = [...pool.values()].map(h => {
+      const hay = `${h.title} ${h.slug} ${h.description} ${(h.categories || []).join(' ')}`.toLowerCase();
+      const inTitle = terms.some(t => h.title.toLowerCase().includes(t));
+      const hits = terms.filter(t => hay.includes(t)).length;
+      // мелкие и заброшенные моды отсеиваем: важны и совпадение, и популярность
+      return { h, ok: hits > 0 && ((h.downloads || 0) >= 3000 || (inTitle && (h.downloads || 0) >= 300)), score: hits * 3 + syn.filter(t => hay.includes(t)).length + (inTitle ? 2 : 0) + Math.log10((h.downloads || 0) + 10) * 0.9 };
+    }).filter(x => x.ok).sort((a, b) => b.score - a.score);
+    scored.slice(0, perWant).forEach(x => add(x.h.slug, `Ты написал «${w.text}»`));
+    if (!scored.length) notes.push(await whereElse({ q: w.terms[0] || w.en[0], word: w.text }, loader, gameVersion));
   }
   // по одному проверенному моду из каждой темы по кругу, чтобы сборка была сбалансированной
-  const queues = themes.map(t => t.mods.map(slug => ({ slug, reason: `Тема «${t.name}»` })));
+  const whyTheme = t => { const w = u.wants.find(x => x.themes.includes(t.id)); return w ? `Ты написал «${w.text}»` : `Тема «${t.name}»`; };
+  const queues = themes.map(t => t.mods.map(slug => ({ slug, reason: whyTheme(t) })));
   while (queues.some(q => q.length)) for (const q of queues) { const x = q.shift(); if (x) add(x.slug, x.reason); }
-  if (!extraOnly) QOL.slice(0, 4).forEach(s => add(s, 'Удобство: рецепты, подсказки, еда'));
+  if (!extraOnly && !u.only) QOL.slice(0, 4).forEach(s => add(s, 'Удобство: рецепты, подсказки, еда'));
   // сначала добираем модами по теме (по скачиваниям), потом остальное удобство и атмосфера
   const themeNeed = Math.ceil(target * 1.1);
   for (const t of themes) {
-    for (const c of t.cats || []) { if (list.length >= themeNeed) break; step({ kind: 'search', text: `Лучшие моды: ${t.name}` }); (await hitsFor({ cats: [c], gameVersion, loader, limit: 12, index: 'downloads' }).catch(() => [])).forEach(h => add(h.slug, `Популярное: ${t.name}`)); }
+    for (const c of t.cats || []) { if (list.length >= themeNeed) break; step({ kind: 'search', text: `Лучшие моды: ${t.name}` }); (await hitsFor({ cats: [c], gameVersion, loader, limit: 12, index: 'downloads' }).catch(() => [])).forEach(h => add(h.slug, whyTheme(t))); }
     for (const q of t.queries || []) { if (list.length >= themeNeed) break; step({ kind: 'search', text: `Ищу «${q}»` }); (await hitsFor({ query: q, gameVersion, loader, limit: 10, index: 'downloads' }).catch(() => [])).forEach(h => add(h.slug, `По теме «${t.name}»`)); }
   }
-  if (!extraOnly) {
+  if (!extraOnly && !u.only) {
     QOL.slice(4).forEach(s => add(s, 'Удобство: сортировка, подсказки'));
     if (!weak && target >= 30) AMBIENCE.forEach(s => add(s, 'Атмосфера: звук, свет, анимации'));
   }
@@ -136,8 +246,8 @@ async function localCandidates(prompt, { gameVersion, loader, target }, step, ex
   const need = Math.ceil(target * 1.4);
   const sources = [];
   for (const t of themes) { (t.cats || []).forEach(c => sources.push({ cats: [c], why: `Популярное: ${t.name}` })); (t.queries || []).forEach(q => sources.push({ query: q, why: `По теме «${t.name}»` })); }
-  if (extraOnly && !themes.length) words(prompt).slice(0, 4).forEach(w => sources.push({ query: w, why: `По запросу «${w}»` }));
-  if (!extraOnly) ['adventure', 'decoration', 'worldgen', 'utility'].forEach(c => sources.push({ cats: [c], why: 'Популярное' }));
+  u.wants.forEach(w => w.en.forEach(e => sources.push({ query: e, why: `Ты написал «${w.text}»` })));
+  if (!extraOnly && !u.only) ['adventure', 'decoration', 'worldgen', 'utility'].filter(c => !THEMES.some(t => avoidThemes.has(t.id) && (t.cats || []).includes(c))).forEach(c => sources.push({ cats: [c], why: 'Популярное' }));
   for (const src of sources) {
     if (list.length >= need) break;
     step({ kind: 'search', text: src.query ? `Ищу «${src.query}»` : `Лучшие моды: ${src.cats[0]}` });
@@ -202,7 +312,21 @@ async function claudePlan(prompt, { gameVersion, loader, target }, apiKey, model
 }
 
 // Проверка совместимости: один запрос на 100 модов (версия игры и загрузчик)
-async function resolve(cands, { gameVersion, loader }, step) {
+// то, что игрок просил не добавлять: моды тем, категории и слова в описании
+function avoidOf(prompt) {
+  const u = understand(prompt || '');
+  if (!u.avoid.length) return null;
+  const th = THEMES.filter(t => u.avoid.some(a => a.themes.includes(t.id)));
+  return { slugs: new Set(th.flatMap(t => t.mods)), cats: th.flatMap(t => t.cats || []), terms: [...new Set(u.avoid.flatMap(a => a.en.map(e => e.split(' ')[0].replace(/s$/, ''))))] };
+}
+function avoidHit(p, a) {
+  if (a.slugs.has(p.slug)) return true;
+  if (BASE.includes(p.slug) || BASE_FORGE.includes(p.slug)) return false;
+  if ((p.categories || []).some(c => a.cats.includes(c))) return true;
+  const hay = `${p.title} ${p.slug} ${p.description}`.toLowerCase();
+  return a.terms.some(t => t.length >= 4 && new RegExp(`\\b${t}`).test(hay));
+}
+async function resolve(cands, { gameVersion, loader, avoid }, step) {
   const okLoaders = loader === 'quilt' ? ['quilt', 'fabric'] : [loader];
   const uniq = [];
   for (const c of cands) if (c.slug && !uniq.some(x => x.slug === c.slug)) uniq.push(c);
@@ -219,6 +343,7 @@ async function resolve(cands, { gameVersion, loader }, step) {
     if (!p) continue; // такого мода нет на Modrinth
     const fits = p.project_type === 'mod' && (p.game_versions || []).includes(gameVersion) && (p.loaders || []).some(l => okLoaders.includes(l));
     if (!fits) { missing.push(p.title); continue; }
+    if (avoid && avoidHit(p, avoid)) continue;
     const group = CONFLICTS.find(g => g.includes(p.slug));
     if (group && group.some(s => taken.has(s))) continue;
     if (taken.has(p.slug)) continue;
@@ -231,7 +356,9 @@ async function resolve(cands, { gameVersion, loader }, step) {
 }
 
 const nameFrom = prompt => {
-  const n = prompt.trim().split(/\s+/).slice(0, 4).join(' ').replace(/^./, c => c.toUpperCase()) || 'Моя сборка';
+  const ws = prompt.trim().split(/\s+/);
+  while (ws.length > 1 && FILLER.test(ws[0].toLowerCase().replace(/[^\p{L}]/gu, ''))) ws.shift();
+  const n = ws.slice(0, 4).join(' ').replace(/[,.;!?]+$/, '').replace(/^./, c => c.toUpperCase()) || 'Моя сборка';
   return n.length > 32 ? n.slice(0, 32) + '…' : n;
 };
 
@@ -244,9 +371,10 @@ async function localRefine(prompt, opts, current, step) {
     const ws = words(rm[1]).map(w => w.slice(0, Math.max(4, w.length - 2)));
     // «хоррор» -> ещё и моды темы и английские слова: моды часто описаны по-английски
     for (const t of THEMES) if (t.keys.some(k => ws.some(w => w.startsWith(k) || k.startsWith(w)))) ws.push(...t.mods, t.name, ...(t.queries || []), ...(t.cats || []));
+    for (const w of understand(rm[1]).wants) { ws.push(...w.en.map(e => e.split(' ')[0])); for (const t of THEMES) if (w.themes.includes(t.id)) ws.push(...t.mods, t.name); }
     const removed = [];
     mods = mods.filter(m => {
-      const hay = `${m.title} ${m.slug} ${m.reason}`.toLowerCase();
+      const hay = `${m.title} ${m.slug} ${m.reason} ${m.description || ""}`.toLowerCase();
       const hit = !BASE.includes(m.slug) && ws.some(w => hay.includes(String(w).toLowerCase()));
       if (hit) removed.push(m.title);
       return !hit;
@@ -298,6 +426,7 @@ async function buildPlan(prompt, opts, { apiKey, model }, step, current = null) 
   if (!current && (opts.loader === 'auto' || opts.gameVersion === 'auto')) Object.assign(opts, await pickTarget(prompt, opts, step));
   if (opts.loader === 'auto') opts.loader = 'fabric';
   if (opts.gameVersion === 'auto') opts.gameVersion = '1.21.1';
+  opts.avoid = avoidOf(prompt);
   if (current) {
     if (!apiKey) return localRefine(prompt, opts, current, step);
     const raw = await claudePlan(prompt, opts, apiKey, model, step, current);

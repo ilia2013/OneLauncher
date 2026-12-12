@@ -1539,8 +1539,6 @@ api.on('perf:game', on => { IDLE.game = !!on; applyIdle(); });
 
 // ИИ-помощник: чат, который собирает и правит сборку
 const AI = { loaded: false, plan: null, busy: false, live: null };
-const AI_EXAMPLES = ['Уютное выживание с фермой и красивыми биомами', 'Техника и автоматизация на Create', 'Магия, данжи и боссы', 'Хоррор, чтобы было страшно играть с другом', 'Лёгкая сборка для слабого ноутбука', 'RPG с прокачкой и новыми мобами'];
-const AI_REFINE = ['Добавь больше магии', 'Убери хоррор', 'Добавь мини-карту', 'Сделай легче для слабого ПК'];
 
 function renderAiEngine() {
   const e = $('#aiEngine'); if (!e) return;
@@ -1560,8 +1558,8 @@ function aiMsg(role, html) {
 }
 function aiGreeting() {
   $('#aiMsgs').innerHTML = '';
-  aiMsg('bot', `<b>Привет! Я соберу тебе модпак.</b><br>Напиши, во что хочешь играть: жанр, настроение, с друзьями или один, мощный ли компьютер. Потом можно попросить что-то добавить или убрать.`);
-  $('#aiExamples').innerHTML = AI_EXAMPLES.map(t => `<button>${esc(t)}</button>`).join('');
+  aiMsg('bot', `<b>Привет! Я соберу тебе модпак.</b><br>Напиши своими словами, во что хочешь играть. Например: «хочу летать на драконах и строить замки, без магии». Я разберу каждое слово, найду моды под него, а потом можно попросить что-то добавить или убрать.`);
+  $('#aiExamples').innerHTML = '';
   AI.plan = null;
   renderAiPack();
 }
@@ -1637,6 +1635,7 @@ api.on('agent:step', st => {
   if (!AI.busy || !AI.live) return;
   if (st.kind === 'found') { AI.found = (AI.found || 0) + 1; const f = AI.live.querySelector('.found-n'); if (f) f.textContent = AI.found; return; }
   const list = AI.live.querySelector('.steps');
+  if (/^Понял так/.test(st.text || '')) AI.understood = st.text;
   list.querySelector('.st.cur')?.classList.replace('cur', 'done');
   const icon = { think: 'spark', search: 'search', say: 'send' }[st.kind] || 'spark';
   list.insertAdjacentHTML('beforeend', `<div class="st cur"><i class="ic ic-${icon}"></i><span>${esc(st.text)}</span></div>`);
@@ -1648,7 +1647,7 @@ async function sendAi() {
   if (!text || AI.busy) return;
   ta.value = ''; ta.style.height = 'auto';
   aiMsg('user', esc(text));
-  AI.busy = true; AI.found = 0;
+  AI.busy = true; AI.found = 0; AI.understood = '';
   $('#aiGo').disabled = true; mascotState('think');
   AI.live = aiMsg('bot', `<div class="typing"><i></i><i></i><i></i></div><div class="steps"></div><div class="hint-text">Найдено модов: <b class="found-n">0</b></div>`);
   const before = AI.plan;
@@ -1671,7 +1670,7 @@ async function sendAi() {
     } else {
       reply = `<b>«${esc(plan.name)}»: ${plan.mods.length} модов.</b> ${plan.summary ? esc(plan.summary) + ' ' : ''}Справа список: лишнее убери крестиком, а если нужно что-то ещё, просто напиши мне.` + (plan.notes || []).map(n => `<div class="ai-note">${esc(n)}</div>`).join('');
     }
-    aiMsg('bot', reply + `<div class="quick">${AI_REFINE.map(t => `<button>${esc(t)}</button>`).join('')}</div>`);
+    aiMsg('bot', (AI.understood && !before ? `<div class="ai-understood">${esc(AI.understood)}</div>` : '') + reply);
     $('#aiExamples').innerHTML = '';
     renderAiPack();
     mascotState('happy'); setTimeout(() => mascotState('idle'), 1600);

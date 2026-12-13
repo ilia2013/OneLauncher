@@ -1094,16 +1094,9 @@ function paneInstSettings({ pane }, i) {
 async function launchInst(id, extra) {
   const i = S.instances.find(x => x.id === id);
   if (!i || i.running) return;
-  if (i.loader !== 'vanilla' && !extra?.noCheck) {
-    const chk = await api.call('mods:check', id).catch(() => null);
-    if (chk && chk.issues.length) {
-      const go2 = await modIssues(i, chk.issues);
-      if (!go2) return;
-    }
-  }
   S.logs[id] = [];
   setStatus(extra?.join ? `«${i.name}»: захожу к другу на ${extra.join}…` : `Запуск «${i.name}»…`);
-  try { const { noCheck, ...ex } = extra || {}; await api.call('inst:launch', id, Object.keys(ex).length ? ex : null); }
+  try { await api.call('inst:launch', id, extra || null); }
   catch (e) { toast('Ошибка запуска: ' + e.message, true); setStatus('Ошибка запуска'); progress(null); pushLog(id, 'ОШИБКА: ' + e.message); }
 }
 function setStatus(t) { $('#statusText').textContent = t; }
@@ -1636,15 +1629,21 @@ async function joinFriend(f) {
   const exact = same.find(i => i.name === p.n);
   if (exact) {
     if (exact.running) return toast('Эта сборка уже запущена. Закрой игру и попробуй снова.', true);
-    const r = await prepareFriend(exact).catch(e => { progress(null); toast(e.message, true); });
-    if (!r) return;
     go('instance', { id: exact.id }); launchInst(exact.id, { join: f.addr });
     return;
   }
-  if (!same.length && f.code) {
-    toast(`У тебя нет сборки «${p.n}». Поставь её, потом нажми «Зайти» ещё раз.`);
-    return openCreate('code', f.code);
+  if (f.code && !same.find(i => i.name === p.n)) {
+    // у меня нет такой сборки: ставим её по коду друга и сразу заходим
+    setStatus(`Ставлю сборку друга «${p.n}»…`);
+    toast(`Ставлю сборку «${p.n}», как у ${f.nick || 'друга'}. После установки игра сама подключится.`);
+    try {
+      const inst = await api.call('share:import', f.code, { name: p.n, group: 'От друзей' });
+      progress(null); await loadInstances();
+      go('instance', { id: inst.id }); launchInst(inst.id, { join: f.addr });
+    } catch (e) { progress(null); toast('Не получилось поставить сборку: ' + e.message, true); setStatus('Ошибка'); }
+    return;
   }
+  if (same.length === 1) { go('instance', { id: same[0].id }); launchInst(same[0].id, { join: f.addr }); return; }
   openFriend(same[0] || S.instances.find(x => x.id === S.selected) || S.instances[0], 'join', f.addr);
 }
 
@@ -1829,8 +1828,10 @@ function openFriend(i, mode = 'host', presetAddr = '') {
     if (target.running) { toast('Эта сборка уже запущена. Закрой игру и попробуй снова.', true); return; }
     btn.disabled = true; $('span', btn).textContent = 'Готовлю…';
     try {
-      const r = await prepareFriend(target);
-      if (!r) { btn.disabled = false; set(mode); return; }
+      if (mode === 'host') {
+        const r = await prepareFriend(target);
+        if (!r) { btn.disabled = false; set(mode); return; }
+      }
       m.close();
       const fresh = S.instances.find(x => x.id === target.id) || target;
       go('instance', { id: fresh.id });

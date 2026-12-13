@@ -199,10 +199,6 @@ async function launch(id, extra = {}) {
   }
   const loaderInfo = (await ensureLoader(inst)) || {};
   const custom = loaderInfo.custom;
-  // первый запуск: графика сразу под компьютер (если игрок не перенёс свои настройки)
-  if (!fs.existsSync(path.join(gameDir(id), 'options.txt'))) {
-    try { const gpu = await gpuName(); const g = await four.autoGraphics(id, gpu); ev('log', `[OneLauncher] Графика подобрана: ${g.name}, дальность ${g.renderDistance}\n`); } catch {}
-  }
   // свой скин без лицензии: authlib-injector + локальный сервер профилей (работает в любой версии, без модов)
   const nick = (s.username || 'Player').trim();
   const { Client, Authenticator } = require('minecraft-launcher-core');
@@ -210,7 +206,7 @@ async function launch(id, extra = {}) {
   const agentArgs = [];
   const skin = extras.skinGet();
   const fSkins = friends.friendSkins();
-  if ((skin && skin.inGame) || fSkins.length) {
+  if (!extra.safe && ((skin && skin.inGame) || fSkins.length)) {
     try {
       ev('status', 'Подключаю скины…');
       const jar = await ygg.ensureInjector(path.join(ROOT, 'tools'), require('./net'));
@@ -231,9 +227,10 @@ async function launch(id, extra = {}) {
     version: { number: inst.mcVersion, type: vjson.type || 'release', ...(custom ? { custom } : {}) },
     ...(loaderInfo.forge ? { forge: loaderInfo.forge } : {}),
     // одинаковые -Xms и -Xmx: Java не растягивает память во время игры, меньше подлагиваний
-    memory: { max: `${ramMax}M`, min: `${inst.ramMin || s.ramMin || ramMax}M` },
+    // стартовая память небольшая: Java не забирает сразу всё, игра стартует быстрее и не падает на слабых ПК
+    memory: { max: `${ramMax}M`, min: `${extra.safe ? 512 : inst.ramMin || s.ramMin || Math.min(ramMax, 2048)}M` },
     window: s.fullscreen ? { fullscreen: true } : { width: s.width, height: s.height },
-    customArgs: [...agentArgs, ...(inst.jvmArgs || s.jvmArgs || smartJvm(javaMajor, ramMax)).split(/\s+/).filter(Boolean)],
+    customArgs: extra.safe ? ['-Dfile.encoding=UTF-8'] : [...agentArgs, ...(inst.jvmArgs || s.jvmArgs || smartJvm(javaMajor, ramMax)).split(/\s+/).filter(Boolean)],
     // cwd = папка сборки: многие моды (FancyMenu и др.) пишут файлы по относительным путям
     overrides: { gameDirectory: gameDir(id), cwd: gameDir(id), maxSockets: 32, detached: false },
   };
@@ -284,6 +281,14 @@ async function launch(id, extra = {}) {
     if (cur?.autoBackup) setTimeout(() => extras.autoBackup(id, path.join(gameDir(id), 'saves')).catch(() => {}), 3000);
     let info = null;
     if (code) { try { info = analyzeCrash(gameDir(id), started); } catch {} }
+    // Java упала сразу при старте (флаги, память, агент скинов): один раз пробуем безопасный запуск
+    if (code && !extra.safe && !info?.file && Date.now() - started < 45000 && !extra.noRetry) {
+      ev('log', '[OneLauncher] Игра не запустилась, пробую ещё раз в безопасном режиме: стандартные настройки Java, без скинов\n');
+      ev('status', 'Пробую запустить в безопасном режиме…');
+      launch(id, { ...extra, safe: true }).catch(e => ev('closed', { code, reason: e.message, crash: null }));
+      send('perf:game', running.size > 0);
+      return;
+    }
     ev('closed', { code, reason: EXIT_CODES[code] || null, crash: info });
     send('perf:game', running.size > 0);
     if (!running.size) launcherPriority(false);
@@ -303,11 +308,12 @@ function autoRam() {
 }
 // Флаги Java против фризов. Java 21+: поколенческий ZGC, паузы сборщика меньше миллисекунды.
 // Старые версии: настроенный G1 с короткими паузами.
-const FAST_JVM = '-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=40 -XX:G1HeapRegionSize=16M -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:+ParallelRefProcEnabled -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:+PerfDisableSharedMem -Dfile.encoding=UTF-8';
+const FAST_JVM = '-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=40 -XX:G1HeapRegionSize=16M -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:+ParallelRefProcEnabled -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem -Dfile.encoding=UTF-8';
 function smartJvm(major, ram) {
   // Java 25+: компактные заголовки объектов, памяти на 10–20% меньше
   const compact = major >= 25 ? ' -XX:+UseCompactObjectHeaders' : '';
-  if (major >= 21 && ram >= 4096) return `-XX:+UseZGC${major < 23 ? ' -XX:+ZGenerational' : ''} -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem -XX:+UseStringDeduplication${compact} -Dfile.encoding=UTF-8`;
+  const bigPc = require('os').totalmem() >= 15 * 1073741824;
+  if (major >= 21 && ram >= 4096 && bigPc) return `-XX:+UseZGC${major < 23 ? ' -XX:+ZGenerational' : ''} -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem -XX:+UseStringDeduplication${compact} -Dfile.encoding=UTF-8`;
   return FAST_JVM + compact;
 }
 let gpuCache = null;

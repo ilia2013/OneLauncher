@@ -18,3 +18,13 @@ for (const [file, reps] of Object.entries(patches)) {
   fs.writeFileSync(p, s);
   console.log('patched', file);
 }
+
+// Ресурсы игры: раньше при каждом запуске считался SHA1 всех ~4000 файлов (сотни мегабайт),
+// теперь достаточно, что файл есть и его размер совпадает. Запуск быстрее в разы.
+{
+  const p = path.join(dir, 'handler.js');
+  let s = fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
+  const a = "if (!fs.existsSync(path.join(subAsset, hash)) || !await this.checkSum(hash, path.join(subAsset, hash))) {";
+  const b = "if (!fs.existsSync(path.join(subAsset, hash)) || (index.objects[asset].size && fs.statSync(path.join(subAsset, hash)).size !== index.objects[asset].size)) {";
+  if (s.includes(a)) { fs.writeFileSync(p, s.split(a).join(b)); console.log('patched assets check'); }
+}

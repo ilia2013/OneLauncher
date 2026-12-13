@@ -726,7 +726,9 @@ em.vt.alpha, em.vt.beta { background: var(--warn-soft); color: var(--warn); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 /* экономия ресурсов: окно свёрнуто, не в фокусе или идёт игра */
-body.idle *, body.idle *::before, body.idle *::after { animation-play-state: paused !important; }
+/* В фоне (идёт игра или окно не в фокусе) анимации не крутятся: каждая сразу встаёт в конечное состояние.
+   Раньше они ставились на паузу, и новые строки списков (друзья, моды) застывали невидимыми в начале появления. */
+body.idle *:not(.stage-img), body.idle *::before, body.idle *::after { animation-duration: 0s !important; animation-delay: 0s !important; }
 .bottom-row .row { flex-wrap: nowrap; }
 
 /* игра с другом */

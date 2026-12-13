@@ -1,9 +1,9 @@
 {
-  "version": "4.3.0",
+  "version": "4.3.1",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "0a67f32327b9f6a792880bfb1747d8e42bb354f2e529eed904af98ad5015d8dd",
+  "sha256": "b5ca567edd2eaa7495e042d3ded1b9f0e2f718e6bf8cf3dfced58ae65f8d2714",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Темы по обоям Minecraft: Тропы и истории, Пчёлы, Пещеры и скалы, Незер, Весна, Бледный сад, Малыши, Испытания, Дикие земли, Аксолотль и Пчёлка. Картинка на главной и цвета лаунчера подобраны под неё."
+  "notes": "Исправлено: пока запущена игра, список друзей и модов мог быть пустым."
 }

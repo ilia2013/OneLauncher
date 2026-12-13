@@ -1,9 +1,9 @@
 {
-  "version": "4.0.5",
+  "version": "4.1.0",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "018dfcaa8548d896ca4d00ebfadbf26274ee4a935e50f8d5c912537d503d1121",
+  "sha256": "00519abe4025754ec60b006ad056be9a294a707a7feaacad0e7add17c1576848",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Лаунчер больше не зависает, пока запускается игра."
+  "notes": "Оформление: 20 тем (в том числе светлые «Светлая» и «Бумага»), 12 готовых стилей в один клик, свой цвет фона, 18 цветов акцента. Боковая панель и главная теперь тоже меняют цвет вместе с темой."
 }

@@ -2635,17 +2635,56 @@ const THEMES = {
   forest: { name: 'Лес', c: ['#0b120e', '#0f1712', '#131d17', '#18251d', '#1f2e25', '#28392e'] },
   sunset: { name: 'Закат', c: ['#14100e', '#191412', '#1f1916', '#261f1b', '#2f2722', '#39302a'] },
   violet: { name: 'Фиалка', c: ['#110e18', '#15111e', '#1b1626', '#211b2e', '#29223a', '#322a46'] },
+  ocean: { name: 'Океан', c: ['#07141a', '#0a1a21', '#0e212a', '#132a34', '#193540', '#21414e'] },
+  nether: { name: 'Незер', c: ['#160a0a', '#1c0d0d', '#231111', '#2c1616', '#381c1c', '#452424'] },
+  end: { name: 'Энд', c: ['#0d0a14', '#120e1b', '#171223', '#1d172c', '#251d38', '#2e2545'] },
+  coffee: { name: 'Кофе', c: ['#13100d', '#191511', '#1f1a15', '#27211b', '#302821', '#3a3129'] },
+  slate: { name: 'Сланец', c: ['#0f1215', '#14181c', '#191e23', '#1f252b', '#272e35', '#313941'] },
+  mint: { name: 'Мята', c: ['#0a1412', '#0e1a17', '#12211d', '#172924', '#1e332d', '#263e37'] },
+  wine: { name: 'Вино', c: ['#140a10', '#1a0e15', '#21121b', '#291722', '#331d2b', '#3e2435'] },
+  ice: { name: 'Лёд', c: ['#0c1218', '#10171f', '#141d27', '#1a2430', '#212d3b', '#2a3747'] },
+  olive: { name: 'Олива', c: ['#11120b', '#16170f', '#1c1d13', '#232418', '#2b2c1e', '#353626'] },
+  steel: { name: 'Сталь', c: ['#121314', '#17181a', '#1c1e20', '#232527', '#2c2e31', '#36393c'] },
+  amber: { name: 'Янтарь', c: ['#15110a', '#1b160d', '#221b11', '#2a2215', '#342a1b', '#3f3322'] },
+  cosmos: { name: 'Космос', c: ['#08081a', '#0c0c22', '#10102b', '#151535', '#1b1b42', '#232350'] },
+  light: { name: 'Светлая', light: true, c: ['#eef0f3', '#e4e7ec', '#ffffff', '#f3f4f6', '#e8eaee', '#dcdfe5'] },
+  paper: { name: 'Бумага', light: true, c: ['#f3efe7', '#e9e3d7', '#fffdf8', '#f6f2ea', '#ece6da', '#e0d8c9'] },
 };
-const ACCENTS = ['#2ea84a', '#10b981', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#eab308'];
+// Готовые стили: тема, акцент, шрифт и форма сразу
+const PRESETS = [
+  { name: 'Классика', base: 'graphite', accent: '#2ea84a', font: 'inter', radius: 1, glow: true },
+  { name: 'Незер', base: 'nether', accent: '#f97316', font: 'bahn', radius: 0.8, glow: true },
+  { name: 'Энд', base: 'end', accent: '#c084fc', font: 'inter', radius: 1.2, glow: true },
+  { name: 'Океан', base: 'ocean', accent: '#06b6d4', font: 'inter', radius: 1.3, glow: true },
+  { name: 'Зима', base: 'ice', accent: '#7dd3fc', font: 'segoe', radius: 1.1, glow: true, snow: true },
+  { name: 'Неон', base: 'oled', accent: '#22d3ee', font: 'bahn', radius: 0.6, glow: true },
+  { name: 'Сакура', base: 'wine', accent: '#f472b6', font: 'segoe', radius: 1.5, glow: true },
+  { name: 'Минимал', base: 'oled', accent: '#e5e7eb', font: 'segoe', radius: 0.4, glow: false },
+  { name: 'Терминал', base: 'oled', accent: '#22c55e', font: 'mono', radius: 0.2, glow: false },
+  { name: 'Золото', base: 'amber', accent: '#eab308', font: 'bahn', radius: 0.9, glow: true },
+  { name: 'Космос', base: 'cosmos', accent: '#818cf8', font: 'inter', radius: 1.2, glow: true },
+  { name: 'День', base: 'light', accent: '#2563eb', font: 'segoe', radius: 1, glow: false },
+];
+const ACCENTS = ['#2ea84a', '#22c55e', '#10b981', '#14b8a6', '#06b6d4', '#0ea5e9', '#3b82f6', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef', '#ec4899', '#f43f5e', '#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16'];
 const FONTS = { inter: ['Inter', 'Inter, "Segoe UI", sans-serif'], segoe: ['Segoe UI', '"Segoe UI", system-ui, sans-serif'], bahn: ['Bahnschrift', 'Bahnschrift, "Segoe UI", sans-serif'], mono: ['Моноширинный', '"Cascadia Code", Consolas, monospace'] };
 const THEME_DEFAULT = { base: 'graphite', accent: '#2ea84a', radius: 1, zoom: 1, font: 'inter', motion: 'full', sidebar: 'full', dim: 35, snow: false, glow: true };
 const theme = () => ({ ...THEME_DEFAULT, ...(S.settings.theme || {}) });
 const hexRgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
 const mix = (h, k) => '#' + hexRgb(h).map(v => Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)).toString(16).padStart(2, '0')).join('');
+// Своя тема из одного цвета: строим 6 оттенков от тёмного к светлому
+function customBase(hex) {
+  const [R, G, B] = hexRgb(hex);
+  const L = (R * 299 + G * 587 + B * 114) / 255000;
+  const k = 0.11 / Math.max(L, 0.02); // приводим к тёмному уровню, сохраняя оттенок
+  const at = m => '#' + [R, G, B].map(v => Math.max(0, Math.min(255, Math.round(v * k * m + 6 * m)))).map(v => v.toString(16).padStart(2, '0')).join('');
+  return { c: [at(0.85), at(1.05), at(1.25), at(1.5), at(1.85), at(2.25)] };
+}
 function applyTheme(t = theme()) {
   const r = document.documentElement.style;
-  const base = THEMES[t.base] || THEMES.graphite;
+  const base = t.base === 'custom' ? customBase(t.baseColor || '#1a1b2e') : THEMES[t.base] || THEMES.graphite;
   ['--bg', '--side', '--s1', '--s2', '--s3', '--s4'].forEach((v, k) => r.setProperty(v, base.c[k]));
+  document.body.classList.toggle('light', !!base.light);
+  ['--text', '--text-2', '--muted', '--dim', '--line', '--line-2'].forEach((v, k) => base.light ? r.setProperty(v, ['#16181d', '#3b3f48', '#646a76', '#8a909b', 'rgba(0, 0, 0, .08)', 'rgba(0, 0, 0, .13)'][k]) : r.removeProperty(v));
   const [R, G, B] = hexRgb(t.accent);
   r.setProperty('--accent', t.accent); r.setProperty('--accent-h', mix(t.accent, 0.14));
   r.setProperty('--accent-rgb', `${R}, ${G}, ${B}`);
@@ -2676,8 +2715,12 @@ function renderThemePage() {
   box.innerHTML = `
     <div class="th-head"><div><h2>Оформление</h2><div class="hint-text">Всё меняется сразу, без перезапуска.</div></div><button class="btn" id="thReset"><i class="ic ic-refresh"></i>Как было</button></div>
     <div class="th-grid">
+      <section class="card th-card th-wide"><b>Готовые стили</b><span class="hint-text">Один клик: фон, цвет, шрифт и форма вместе.</span>
+        <div class="th-presets">${PRESETS.map((p, n) => { const b = THEMES[p.base]; return `<button class="th-preset" data-preset="${n}" style="--b0:${b.c[0]};--b1:${b.c[2]};--b2:${b.c[4]};--a:${p.accent};--pr:${Math.round(10 * p.radius)}px;font-family:${FONTS[p.font][1].replace(/"/g, '&quot;')}"><span class="tp-win"><i class="tp-side"></i><i class="tp-card"></i><i class="tp-btn"></i></span><b style="color:${b.light ? '#16181d' : '#f1f2f4'}">${p.name}</b></button>`; }).join('')}</div>
+      </section>
       <section class="card th-card th-wide"><b>Тема</b>
-        <div class="th-bases">${Object.entries(THEMES).map(([k, v]) => `<button class="th-base ${t.base === k ? 'on' : ''}" data-base="${k}" style="--b0:${v.c[0]};--b1:${v.c[1]};--b2:${v.c[3]};--b3:${v.c[5]}"><span class="th-prev"><i></i><i></i><i></i></span><b>${v.name}</b></button>`).join('')}</div>
+        <div class="th-bases">${Object.entries(THEMES).map(([k, v]) => `<button class="th-base ${t.base === k ? 'on' : ''}" data-base="${k}" style="--b0:${v.c[0]};--b1:${v.c[1]};--b2:${v.c[3]};--b3:${v.c[5]}"><span class="th-prev"><i></i><i></i><i></i></span><b>${v.name}</b></button>`).join('')}
+          <label class="th-base th-own ${t.base === 'custom' ? 'on' : ''}" title="Свой цвет фона" style="--b0:${customBase(t.baseColor || '#1a1b2e').c[0]};--b1:${customBase(t.baseColor || '#1a1b2e').c[1]};--b2:${customBase(t.baseColor || '#1a1b2e').c[3]};--b3:${customBase(t.baseColor || '#1a1b2e').c[5]}"><span class="th-prev"><i></i><i></i><i></i></span><b>Свой цвет</b><input type="color" id="thBase" value="${t.baseColor || '#1a1b2e'}"></label></div>
       </section>
       <section class="card th-card"><b>Цвет акцента</b>
         <div class="th-acc">${ACCENTS.map(a => `<button data-acc="${a}" class="${t.accent === a ? 'on' : ''}" style="--c:${a}"></button>`).join('')}<label class="th-custom" title="Свой цвет" style="--c:${t.accent}"><input type="color" id="thColor" value="${t.accent}"><i class="ic ic-brush"></i></label></div>
@@ -2711,6 +2754,7 @@ function renderThemePage() {
   box.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.base) { saveTheme({ base: b.dataset.base }); $$('.th-base', box).forEach(x => x.classList.toggle('on', x === b)); }
+    if (b.dataset.preset) { const { name, ...p } = PRESETS[+b.dataset.preset]; await saveTheme({ snow: false, ...p }); renderThemePage(); toast(`Стиль «${name}»`); return; }
     if (b.dataset.acc) { saveTheme({ accent: b.dataset.acc }); $$('[data-acc]', box).forEach(x => x.classList.toggle('on', x === b)); }
     if (b.dataset.font) { saveTheme({ font: b.dataset.font }); $$('[data-font]', box).forEach(x => x.classList.toggle('on', x === b)); }
     const segEl = b.closest('.seg[data-key]');
@@ -2726,6 +2770,12 @@ function renderThemePage() {
   };
   $('#thColor').oninput = e => { $$('[data-acc]', box).forEach(x => x.classList.remove('on')); e.target.parentElement.style.setProperty('--c', e.target.value); saveTheme({ accent: e.target.value }); };
   $('#thGlow').onchange = e => saveTheme({ glow: e.target.checked });
+  $('#thBase').oninput = e => {
+    const own = e.target.closest('.th-own'), c = customBase(e.target.value).c;
+    ['--b0', '--b1', '--b2', '--b3'].forEach((v, k) => own.style.setProperty(v, c[[0, 1, 3, 5][k]]));
+    $$('.th-base', box).forEach(x => x.classList.toggle('on', x === own));
+    saveTheme({ base: 'custom', baseColor: e.target.value });
+  };
   $('#thSnow').onchange = e => saveTheme({ snow: e.target.checked });
   $('#thRadius').oninput = e => { saveTheme({ radius: +e.target.value }); vals(); };
   $('#thZoom').onchange = e => { saveTheme({ zoom: +e.target.value }); vals(); };

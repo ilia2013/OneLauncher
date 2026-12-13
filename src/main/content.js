@@ -205,6 +205,24 @@ function extractWorld(zipPath, savesDir, fallbackName) {
 
 // ================= Метаданные модов из .jar (имя, версия, иконка) =================
 const metaCache = new Map();
+// кэш описаний модов на диске: список модов открывается мгновенно и после перезапуска лаунчера
+let metaFile = null, metaSaveT = null;
+function initMetaCache(file) {
+  metaFile = file;
+  try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) metaCache.set(k, v); } catch {}
+}
+function saveMetaCache() {
+  if (!metaFile) return;
+  clearTimeout(metaSaveT);
+  metaSaveT = setTimeout(() => {
+    try {
+      // держим не больше 3000 записей, старые выкидываем
+      while (metaCache.size > 3000) metaCache.delete(metaCache.keys().next().value);
+      fs.mkdirSync(path.dirname(metaFile), { recursive: true });
+      fs.writeFileSync(metaFile, JSON.stringify(Object.fromEntries(metaCache)));
+    } catch {}
+  }, 1500);
+}
 const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 function readJarMeta(file, mtime) {
   const key = file + ':' + mtime;
@@ -240,7 +258,8 @@ function readJarMeta(file, mtime) {
     meta = { name: name || null, version: version || null, icon, description: desc || null, id: modId || null, depends };
   } catch { meta = null; }
   metaCache.set(key, meta);
+  saveMetaCache();
   return meta;
 }
 
-module.exports = { search, randomProjects, project, versions, installProject, installPack, cfSearch, cfDescription, extractWorld, readJarMeta, FOLDER };
+module.exports = { initMetaCache, search, randomProjects, project, versions, installProject, installPack, cfSearch, cfDescription, extractWorld, readJarMeta, FOLDER };

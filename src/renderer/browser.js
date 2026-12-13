@@ -7,7 +7,7 @@
   function inline(s) {
     return s
       .replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`)
-      .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, '<img alt="$1" src="$2">')
+      .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, '<img decoding="async" alt="$1" src="$2">')
       .replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, '<a href="$2">$1</a>')
       .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/__([^_]+)__/g, '<b>$1</b>')
       .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<i>$2</i>')
@@ -76,7 +76,7 @@
     let i = start;
     const o = document.createElement('div');
     o.className = 'lightbox';
-    const draw = () => { o.innerHTML = `<img src="${esc(remoteImg(urls[i]))}"><button class="lb-x">✕</button>${urls.length > 1 ? '<button class="lb-p">‹</button><button class="lb-n">›</button>' : ''}<div class="lb-c">${i + 1} / ${urls.length}</div>`; };
+    const draw = () => { o.innerHTML = `<img decoding="async" src="${esc(remoteImg(urls[i]))}"><button class="lb-x">✕</button>${urls.length > 1 ? '<button class="lb-p">‹</button><button class="lb-n">›</button>' : ''}<div class="lb-c">${i + 1} / ${urls.length}</div>`; };
     draw();
     o.onclick = e => {
       if (e.target.classList.contains('lb-p')) { i = (i - 1 + urls.length) % urls.length; draw(); }
@@ -126,10 +126,10 @@
     const accent = hexColor(p.color);
     box.innerHTML = `
       <div class="pd-hero" style="--acc:${accent}">
-        ${banner ? `<img class="pd-banner" src="${esc(remoteImg(banner))}" alt="">` : ''}
+        ${banner ? `<img decoding="async" class="pd-banner" src="${esc(remoteImg(banner))}" alt="">` : ''}
         <div class="pd-fade"></div>
         <div class="pd-head">
-          <img class="pd-icon" src="${esc(iconSrc(h.icon_url || p.icon_url, h.title))}" alt="">
+          <img decoding="async" class="pd-icon" src="${esc(iconSrc(h.icon_url || p.icon_url, h.title))}" alt="">
           <div class="pd-ttl"><h2>${esc(p.title || h.title)}</h2><div class="pd-by">${h.author ? 'от ' + esc(h.author) : ''}</div></div>
         </div>
       </div>
@@ -173,7 +173,7 @@
       ? [['downloads', 'По скачиваниям'], ['follows', 'По подпискам'], ['newest', 'Новые'], ['updated', 'Недавно обновлённые']]
       : [[2, 'По популярности'], [6, 'По скачиваниям'], [3, 'Недавно обновлённые'], [4, 'По названию']];
     root.innerHTML = `
-      ${opts.title ? `<div class="page-title">${esc(opts.title)}${opts.logo ? `<img class="src-logo" src="${opts.logo}">` : ''}</div>` : ''}
+      ${opts.title ? `<div class="page-title">${esc(opts.title)}${opts.logo ? `<img decoding="async" class="src-logo" src="${opts.logo}">` : ''}</div>` : ''}
       ${opts.note ? `<div class="page-note">${opts.note}</div>` : ''}
       <div class="search-row"><input class="search" placeholder="Поиск и фильтр…" /><button class="btn" data-go>Поиск</button></div>
       <div class="split"><div class="plist"></div><div class="desc"><div class="empty">Выбери проект слева</div></div></div>

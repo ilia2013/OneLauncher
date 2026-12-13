@@ -137,12 +137,12 @@ async function openPicker() {
   const list = S.instances.slice().sort(byRecent);
   const m = el(`<div class="pickpop">
       <div class="pp-quick ${!homeInst() ? 'on' : ''}">
-        <div class="pp-qh"><img src="logo.png" alt=""><div><b>Быстрая игра</b><span>Чистый Minecraft или с загрузчиком, без настройки</span></div></div>
+        <div class="pp-qh"><img decoding="async" src="logo.png" alt=""><div><b>Быстрая игра</b><span>Чистый Minecraft или с загрузчиком, без настройки</span></div></div>
         <div class="pp-qrow"><select id="ppVer"><option>Загрузка…</option></select><select id="ppLoader">${['vanilla', 'fabric', 'quilt', 'forge', 'neoforge'].map(l => `<option value="${l}">${LOADER_NAME[l]}</option>`).join('')}</select>
         <label class="chk"><input type="checkbox" id="ppSnap"> снапшоты</label><button class="btn primary sm" id="ppUse">Выбрать</button></div>
       </div>
       <div class="pp-label">Мои сборки</div>
-      <div class="pp-list">${list.map(i => `<button class="pp-item ${HOME.target === i.id ? 'on' : ''}" data-id="${esc(i.id)}"><img alt=""><span><b>${esc(i.name)}</b><small>${esc(i.mcVersion)} · ${LOADER_NAME[i.loader]}${i.lastPlayed ? ' · ' + timeAgo(i.lastPlayed) : ''}</small></span>${i.running ? '<em class="dot-live"></em>' : ''}${HOME.target === i.id ? '<i class="ic ic-check"></i>' : ''}</button>`).join('') || '<div class="pp-empty">Сборок пока нет</div>'}</div>
+      <div class="pp-list">${list.map(i => `<button class="pp-item ${HOME.target === i.id ? 'on' : ''}" data-id="${esc(i.id)}"><img decoding="async" alt=""><span><b>${esc(i.name)}</b><small>${esc(i.mcVersion)} · ${LOADER_NAME[i.loader]}${i.lastPlayed ? ' · ' + timeAgo(i.lastPlayed) : ''}</small></span>${i.running ? '<em class="dot-live"></em>' : ''}${HOME.target === i.id ? '<i class="ic ic-check"></i>' : ''}</button>`).join('') || '<div class="pp-empty">Сборок пока нет</div>'}</div>
       <button class="pp-new" id="ppNew"><i class="ic ic-plus"></i>Новая сборка</button>
     </div>`);
   document.body.appendChild(m);
@@ -174,7 +174,7 @@ function renderStageTitle() {
   const t = $('#stageTitle'); if (!t) return;
   const i = homeInst();
   t.innerHTML = i
-    ? `<img class="st-icon" alt=""><h1>${esc(i.name)}</h1><div class="st-meta"><span class="pill">Minecraft ${esc(i.mcVersion)}</span><span class="pill">${LOADER_NAME[i.loader]}</span>${modsCount(i) ? `<span class="pill">${modsCount(i)} модов</span>` : ''}${i.playTime ? `<span class="pill ghost">в игре ${fmtTime(i.playTime)}</span>` : ''}</div>`
+    ? `<img decoding="async" class="st-icon" alt=""><h1>${esc(i.name)}</h1><div class="st-meta"><span class="pill">Minecraft ${esc(i.mcVersion)}</span><span class="pill">${LOADER_NAME[i.loader]}</span>${modsCount(i) ? `<span class="pill">${modsCount(i)} модов</span>` : ''}${i.playTime ? `<span class="pill ghost">в игре ${fmtTime(i.playTime)}</span>` : ''}</div>`
     : `<div class="st-kicker">Java Edition</div><h1 class="st-big">MINECRAFT</h1><div class="st-meta"><span class="pill">${esc(QB.version || 'последняя версия')}</span><span class="pill">${LOADER_NAME[QB.loader || 'vanilla']}</span></div>`;
   if (i) setIcon($('.st-icon', t), i);
   t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');
@@ -256,7 +256,7 @@ async function openPatch(p) {
   patchSel = p.id;
   $$('.pl-item').forEach(b => b.classList.toggle('on', b.dataset.id === p.id));
   const art = $('#patchArt');
-  art.innerHTML = `<div class="pa-hero"><img src="${esc(remoteImg(p.image))}" alt=""><div><span class="pill">${p.type === 'release' ? 'Релиз' : 'Снапшот'}</span><h2>${esc(p.title)}</h2><span class="muted">${esc(newsDate(p.date))}</span><div class="row" style="margin-top:12px"><button class="btn primary" id="paPlay"><i class="ic ic-play"></i>Играть в ${esc(p.version)}</button></div></div></div><div class="pa-body desc-like"><div class="pd-skel"><div></div><div></div><div></div></div></div>`;
+  art.innerHTML = `<div class="pa-hero"><img decoding="async" src="${esc(remoteImg(p.image))}" alt=""><div><span class="pill">${p.type === 'release' ? 'Релиз' : 'Снапшот'}</span><h2>${esc(p.title)}</h2><span class="muted">${esc(newsDate(p.date))}</span><div class="row" style="margin-top:12px"><button class="btn primary" id="paPlay"><i class="ic ic-play"></i>Играть в ${esc(p.version)}</button></div></div></div><div class="pa-body desc-like"><div class="pd-skel"><div></div><div></div><div></div></div></div>`;
   $('#paPlay').onclick = () => { QB.version = p.version; QB.loader = 'vanilla'; QB.snap = p.type !== 'release'; saveQB(); setHomeTarget(''); showHomeTab('play'); homePlay(); };
   try {
     const body = await api.call('news:patch', p.path);
@@ -439,7 +439,7 @@ function setIcon(img, i) { imgFallback(img, i.name); img.src = iconSrc(i.icon, i
 // карточка сборки (главная и «Мои сборки»)
 function instCard(i) {
   const c = el(`<div class="icard ${i.running ? 'running' : ''}" title="${esc(i.name)}">
-    <div class="ic-cover"><div class="ic-clip"><img class="ic-bg" alt=""></div><img class="ic-ico" alt="">${i.running ? '<span class="ic-live">В игре</span>' : ''}</div>
+    <div class="ic-cover"><div class="ic-clip"><img decoding="async" class="ic-bg" alt=""></div><img decoding="async" class="ic-ico" alt="">${i.running ? '<span class="ic-live">В игре</span>' : ''}</div>
     <div class="ic-body"><b>${esc(i.name)}</b><span>${esc(i.mcVersion)} · ${LOADER_NAME[i.loader] || i.loader}</span><span class="muted">${i.lastPlayed ? 'Играл ' + timeAgo(i.lastPlayed) : 'Ещё не запускалась'}</span></div>
     <button class="icp-del" title="Удалить сборку"><i class="ic ic-trash"></i></button>
     <button class="icp-btn" title="${i.running ? 'Закрыть игру' : 'Играть'}"><i class="ic ic-${i.running ? 'stop' : 'play'}"></i></button>
@@ -465,7 +465,7 @@ function renderSidebarRecent() {
   box.innerHTML = '';
   if (!list.length) { box.innerHTML = '<div class="sb-empty">Здесь появятся твои сборки</div>'; return; }
   for (const i of list) {
-    const r = el(`<button class="sb-inst ${NAV.page === 'instance' && NAV.arg?.id === i.id ? 'active' : ''}"><img alt=""><span>${esc(i.name)}</span>${i.running ? '<em class="dot-live"></em>' : ''}</button>`);
+    const r = el(`<button class="sb-inst ${NAV.page === 'instance' && NAV.arg?.id === i.id ? 'active' : ''}"><img decoding="async" alt=""><span>${esc(i.name)}</span>${i.running ? '<em class="dot-live"></em>' : ''}</button>`);
     setIcon($('img', r), i);
     r.onclick = () => go('instance', { id: i.id });
     box.appendChild(r);
@@ -491,7 +491,7 @@ function renderInstances() {
   const box = $('#instGroups');
   box.innerHTML = '';
   if (!S.instances.length) {
-    box.innerHTML = `<div class="empty big"><img src="mascot.png" class="empty-mascot" alt=""><b>Сборок пока нет</b>Создай первую: выбери версию игры, готовый модпак или попроси помощника.<div class="row" style="justify-content:center;margin-top:14px"><button class="btn primary" id="emptyAdd"><i class="ic ic-plus"></i>Новая сборка</button><button class="btn" data-go="ai">Помощник</button></div></div>`;
+    box.innerHTML = `<div class="empty big"><img decoding="async" src="mascot.png" class="empty-mascot" alt=""><b>Сборок пока нет</b>Создай первую: выбери версию игры, готовый модпак или попроси помощника.<div class="row" style="justify-content:center;margin-top:14px"><button class="btn primary" id="emptyAdd"><i class="ic ic-plus"></i>Новая сборка</button><button class="btn" data-go="ai">Помощник</button></div></div>`;
     $('#emptyAdd').onclick = () => openCreate();
     return;
   }
@@ -538,9 +538,9 @@ function renderInstanceHeader() {
   if (!hero || !i) return;
   $('#tbTitle').textContent = i.name;
   setStatus(`${i.name} · Minecraft ${i.mcVersion}, ${LOADER_NAME[i.loader]}${i.loaderVersion ? ' ' + i.loaderVersion : ''}`);
-  hero.innerHTML = `<img class="ip-bg" alt=""><div class="ip-shade"></div>
+  hero.innerHTML = `<img decoding="async" class="ip-bg" alt=""><div class="ip-shade"></div>
     <div class="ip-head">
-      <button class="ip-icon-btn" title="Сменить иконку"><img class="ip-icon" alt=""></button>
+      <button class="ip-icon-btn" title="Сменить иконку"><img decoding="async" class="ip-icon" alt=""></button>
       <div class="ip-info"><h1>${esc(i.name)}</h1>
         <div class="ip-chips"><span class="pill">Minecraft ${esc(i.mcVersion)}</span><span class="pill">${LOADER_NAME[i.loader]}${i.loaderVersion ? ' ' + esc(i.loaderVersion) : ''}</span>${i.group ? `<span class="pill ghost">${esc(i.group)}</span>` : ''}</div>
         <div class="muted">${i.playTime ? 'В игре ' + fmtTime(i.playTime) : 'Ещё не запускалась'}${i.lastPlayed ? ' · последний запуск ' + fmtDate(i.lastPlayed) : ''}</div>
@@ -633,7 +633,7 @@ async function paneOverview({ pane, alive }, i) {
   if (!alive()) return;
   $('#ovMods').textContent = mods.filter(f => f.enabled).length; $('#ovWorlds').textContent = worlds.length; $('#ovShots').textContent = shots.length;
   const recent = mods.slice().sort((a, b) => b.mtime - a.mtime).slice(0, 8);
-  $('#ovList').innerHTML = recent.length ? recent.map(f => `<div class="ov-mod"><img data-icon="${esc(f.icon || '')}" data-name="${esc(f.title || f.name)}" alt=""><div><b>${esc(f.title || f.name.replace(/\.(jar|disabled)/g, ''))}</b><span>${esc(f.version || '')}</span></div></div>`).join('') : '<div class="empty">Модов пока нет. Нажми «Скачать моды».</div>';
+  $('#ovList').innerHTML = recent.length ? recent.map(f => `<div class="ov-mod"><img decoding="async" data-icon="${esc(f.icon || '')}" data-name="${esc(f.title || f.name)}" alt=""><div><b>${esc(f.title || f.name.replace(/\.(jar|disabled)/g, ''))}</b><span>${esc(f.version || '')}</span></div></div>`).join('') : '<div class="empty">Модов пока нет. Нажми «Скачать моды».</div>';
   $$('#ovList img').forEach(img => { imgFallback(img, img.dataset.name); img.src = iconSrc(img.dataset.icon, img.dataset.name); });
 }
 
@@ -651,7 +651,7 @@ function openCreate(startSource = 'vanilla', startCode = '') {
     title: 'Новая сборка', wide: true,
     body: `
       <div class="ni-head">
-        <div class="ni-icon" title="Выбрать иконку"><img alt="" /></div>
+        <div class="ni-icon" title="Выбрать иконку"><img decoding="async" alt="" /></div>
         <div class="form-grid">
           <span class="u">Название:</span><input type="text" id="niName" placeholder="Название сборки" />
           <span class="u">Группа:</span><input type="text" id="niGroup" list="niGroups" placeholder="Без группы" />
@@ -662,7 +662,7 @@ function openCreate(startSource = 'vanilla', startCode = '') {
         <div class="sources">
           <div class="source" data-s="vanilla"><span class="sic" style="background:#5d9c3a">MC</span>Vanilla</div>
           <div class="source" data-s="import"><span class="sic" style="background:#c9a23d"><i class="ic ic-folder" style="width:13px;height:13px;background:#fff"></i></span>Импорт из файла</div>
-          <div class="source" data-s="modrinth"><span class="sic" style="background:#1b1b1b"><img src="${MR_LOGO}" style="width:16px;height:16px"></span>Modrinth</div>
+          <div class="source" data-s="modrinth"><span class="sic" style="background:#1b1b1b"><img decoding="async" src="${MR_LOGO}" style="width:16px;height:16px"></span>Modrinth</div>
           <div class="source" data-s="curseforge"><span class="sic" style="background:#f16436">CF</span>CurseForge</div>
           <div class="source" data-s="code"><span class="sic" style="background:#7c5cff"><i class="ic ic-link" style="width:13px;height:13px;background:#fff"></i></span>Код от друга</div>
         </div>
@@ -921,7 +921,7 @@ async function paneFiles({ pane, alive, refresh }, i, folder) {
     body.innerHTML = list.length ? list.map(f => `
       <tr data-n="${esc(f.name)}" class="${f.enabled ? '' : 'off'} ${sel.has(f.name) ? 'sel' : ''}" title="${esc(f.name)}">
         ${cfg.toggle ? `<td class="chkc"><input type="checkbox" data-tog ${f.enabled ? 'checked' : ''}></td>` : ''}
-        <td class="ico"><img data-icon="${esc(f.icon || '')}" data-name="${esc(nice(f))}" alt=""></td>
+        <td class="ico"><img decoding="async" data-icon="${esc(f.icon || '')}" data-name="${esc(nice(f))}" alt=""></td>
         <td class="nm">${esc(nice(f))}<br><small>${esc(f.name)}</small></td>
         <td>${esc(f.version || (f.dir ? '' : fmtSize(f.size)))}</td>
         <td><small>${fmtDate(f.mtime)}</small></td>
@@ -976,7 +976,7 @@ async function paneShots({ pane, alive }, i) {
   $('#sOpen', pane).onclick = () => api.call('inst:open', i.id, 'screenshots');
   const files = await api.call('inst:files', i.id, 'screenshots');
   if (!alive()) return;
-  $('#shots', pane).innerHTML = files.filter(f => f.icon).reverse().map(f => `<img src="${esc(f.icon)}" title="${esc(f.name)}">`).join('') || '<div class="empty">Скриншотов пока нет. В игре они делаются на F2.</div>';
+  $('#shots', pane).innerHTML = files.filter(f => f.icon).reverse().map(f => `<img decoding="async" src="${esc(f.icon)}" title="${esc(f.name)}">`).join('') || '<div class="empty">Скриншотов пока нет. В игре они делаются на F2.</div>';
   $('#shots', pane).ondblclick = () => api.call('inst:open', i.id, 'screenshots');
 }
 
@@ -989,7 +989,7 @@ async function openModUpdates(i, onDone) {
   catch (e) { $('.upd-list', m.root).innerHTML = `<div class="empty"><b>Не удалось проверить</b>${esc(e.message)}</div>`; return; }
   const box = $('.upd-list', m.root);
   if (!list.length) { box.innerHTML = '<div class="empty"><div class="ok-big"><i class="ic ic-check"></i></div><b>Все моды свежие</b>Обновлений под Minecraft ' + esc(i.mcVersion) + ' нет.</div>'; return; }
-  box.innerHTML = `<div class="hint-text">Найдено обновлений: ${list.length}. Сними галочку с тех, что не нужно трогать.</div>` + list.map((u, k) => `<label class="upd-row" style="--i:${k}"><input type="checkbox" checked data-k="${k}"><img alt="" data-icon="${esc(u.icon || '')}" data-name="${esc(u.title || u.file)}"><span class="grow"><b>${esc(u.title || u.file)}</b><small>${esc(u.from)} <i class="ic ic-chevr"></i> <em>${esc(u.to)}</em></small></span></label>`).join('');
+  box.innerHTML = `<div class="hint-text">Найдено обновлений: ${list.length}. Сними галочку с тех, что не нужно трогать.</div>` + list.map((u, k) => `<label class="upd-row" style="--i:${k}"><input type="checkbox" checked data-k="${k}"><img decoding="async" alt="" data-icon="${esc(u.icon || '')}" data-name="${esc(u.title || u.file)}"><span class="grow"><b>${esc(u.title || u.file)}</b><small>${esc(u.from)} <i class="ic ic-chevr"></i> <em>${esc(u.to)}</em></small></span></label>`).join('');
   $$('img[data-name]', box).forEach(img => { imgFallback(img, img.dataset.name); img.src = iconSrc(img.dataset.icon, img.dataset.name); });
   const go3 = $('[data-go3]', m.root); go3.disabled = false;
   go3.onclick = async () => {
@@ -1146,7 +1146,7 @@ async function openDoctor(name, id, data) {
     title: `${name}: игра вылетела`, wide: true,
     body: `<div class="doc">
       <div class="doc-ai">
-        <div class="doc-head"><div class="mascot sm" data-state="think" id="docMascot"><img src="mascot.png" alt=""></div><div><b>Помощник разбирается</b><div class="hint-text" id="docSub">${esc(data.reason || 'Игра закрылась с ошибкой')} · код ${esc(String(data.code))}</div></div></div>
+        <div class="doc-head"><div class="mascot sm" data-state="think" id="docMascot"><img decoding="async" src="mascot.png" alt=""></div><div><b>Помощник разбирается</b><div class="hint-text" id="docSub">${esc(data.reason || 'Игра закрылась с ошибкой')} · код ${esc(String(data.code))}</div></div></div>
         <div class="doc-list" id="docList"><div class="typing"><i></i><i></i><i></i></div><div class="hint-text">Читаю отчёт о краше и лог игры…</div></div>
         <div class="doc-foot">
           <label class="chk"><input type="checkbox" id="docAuto" ${S.settings.autoFix ? 'checked' : ''}> Исправлять сам при вылетах</label>
@@ -1445,11 +1445,11 @@ async function loadHero() {
     if (!list.length) { box.remove(); return; }
     box.innerHTML = `<div class="hero-track">${list.map((h, i) => `
       <div class="hero-slide ${i ? '' : 'on'}" style="--acc:${typeof h.color === 'number' ? '#' + h.color.toString(16).padStart(6, '0') : '#1b2631'}">
-        <img class="hero-bg" src="${esc(remoteImg(packBanner(h)))}" alt="">
+        <img decoding="async" class="hero-bg" src="${esc(remoteImg(packBanner(h)))}" alt="">
         <div class="hero-shade"></div>
         <div class="hero-body">
           <div class="hero-rank"><i class="ic ic-star"></i>Выбор игроков · #${i + 1}</div>
-          <div class="hero-title"><img src="${esc(iconSrc(h.icon_url, h.title))}" alt=""><h1>${esc(h.title)}</h1></div>
+          <div class="hero-title"><img decoding="async" src="${esc(iconSrc(h.icon_url, h.title))}" alt=""><h1>${esc(h.title)}</h1></div>
           <p>${esc(h.description)}</p>
           <div class="hero-meta"><span><i class="ic ic-download"></i>${fmtNumTop(h.downloads)}</span><span><i class="ic ic-heart"></i>${fmtNumTop(h.follows)}</span><span>${esc((h.versions || []).slice(-1)[0] || '')}</span>${(h.display_categories || []).filter(c => LOADER_TAGS[c]).map(c => `<em class="lt ${c}">${LOADER_TAGS[c]}</em>`).join('')}</div>
           <div class="hero-btns"><button class="btn accent big-btn" data-inst="${i}"><i class="ic ic-download"></i>Установить</button><button class="btn glass" data-more="${i}">Подробнее</button></div>
@@ -1502,7 +1502,7 @@ function topCard(h, rank) {
   const c = el(`<div class="tcard" style="--acc:${acc}">
     <div class="tc-ban">${ban ? `<img src="${esc(remoteImg(ban))}" loading="lazy" decoding="async" alt="">` : ''}<span class="tc-rank ${rank <= 3 ? 'gold' : ''}">#${rank}</span></div>
     <div class="tc-b">
-      <div class="tc-head"><img class="tc-ic" src="${esc(iconSrc(h.icon_url, h.title))}" alt=""><div><div class="tc-t">${esc(h.title)}</div><div class="tc-a">от ${esc(h.author)}</div></div></div>
+      <div class="tc-head"><img decoding="async" class="tc-ic" src="${esc(iconSrc(h.icon_url, h.title))}" alt=""><div><div class="tc-t">${esc(h.title)}</div><div class="tc-a">от ${esc(h.author)}</div></div></div>
       <div class="tc-d">${esc(h.description)}</div>
       <div class="tc-m"><span><i class="ic ic-download"></i>${fmtNumTop(h.downloads)}</span><span><i class="ic ic-heart"></i>${fmtNumTop(h.follows)}</span><span class="tc-v">${esc((h.versions || []).slice(-1)[0] || '')}</span>${(h.display_categories || []).filter(x => LOADER_TAGS[x]).map(x => `<em class="lt ${x}">${LOADER_TAGS[x]}</em>`).join('')}</div>
       <div class="tc-btns"><button class="btn accent" data-i><i class="ic ic-download"></i>Установить</button><button class="btn" data-m>Подробнее</button></div>
@@ -1692,7 +1692,7 @@ function renderFriends() {
   const offline = FR.friends.filter(f => f.st === 'offline').sort((a, b) => (b.seen || 0) - (a.seen || 0));
   const hosting = Object.keys(S.host).length > 0;
   const row = f => `<div class="fr-row ${f.st} ${FR.chatWith === f.id ? 'sel' : ''}" data-id="${esc(f.id)}">
-      <div class="fr-ava"><img src="${monogram(f.nick, false)}" alt=""><i></i></div>
+      <div class="fr-ava"><img decoding="async" src="${monogram(f.nick, false)}" alt=""><i></i></div>
       <div class="grow"><b>${esc(f.nick)}${f.hasSkin ? '<em class="fr-skin" title="Ты увидишь его скин в игре"><i class="ic ic-shirt"></i></em>' : ''}</b><span>${frStatus(f)}</span></div>
       ${f.unread ? `<span class="fr-unread">${f.unread}</span>` : ''}
       ${f.st === 'hosting' ? `<button class="btn primary" data-f="join"><i class="ic ic-play"></i>Зайти</button>` : ''}
@@ -1703,7 +1703,7 @@ function renderFriends() {
   $('#frLists').innerHTML = FR.friends.length ? `
       ${online.length ? `<div class="sec-h small"><h3>В сети · ${online.length}</h3></div><div class="fr-list">${online.map(row).join('')}</div>` : ''}
       ${offline.length ? `<div class="sec-h small"><h3>Не в сети · ${offline.length}</h3></div><div class="fr-list">${offline.map(row).join('')}</div>` : ''}`
-    : `<div class="empty big"><img src="mascot.png" class="empty-mascot" alt=""><b>Пока никого</b>Отправь другу приглашение: он скачает лаунчер, и вы сразу окажетесь в списке друзей друг у друга.</div>`;
+    : `<div class="empty big"><img decoding="async" src="mascot.png" class="empty-mascot" alt=""><b>Пока никого</b>Отправь другу приглашение: он скачает лаунчер, и вы сразу окажетесь в списке друзей друг у друга.</div>`;
   if (FR.chatWith) drawChatHead();
 }
 
@@ -1728,7 +1728,7 @@ async function openChat(id) {
 function closeChat() { FR.chatWith = null; $('#frChat').hidden = true; $('.fr-body').classList.remove('chatting'); }
 function drawChatHead() {
   const f = FR.friends.find(x => x.id === FR.chatWith), h = $('#frChat .ch-head'); if (!f || !h) return;
-  h.innerHTML = `<div class="fr-ava ${f.st}"><img src="${monogram(f.nick, false)}" alt=""><i></i></div><div class="grow"><b>${esc(f.nick)}</b><span class="muted">${frStatus(f)}</span></div><button class="btn icon sm-i ghost" id="chClose" title="Закрыть"><i class="ic ic-x"></i></button>`;
+  h.innerHTML = `<div class="fr-ava ${f.st}"><img decoding="async" src="${monogram(f.nick, false)}" alt=""><i></i></div><div class="grow"><b>${esc(f.nick)}</b><span class="muted">${frStatus(f)}</span></div><button class="btn icon sm-i ghost" id="chClose" title="Закрыть"><i class="ic ic-x"></i></button>`;
   $('#chClose').onclick = closeChat;
 }
 function drawMsgs(list) {
@@ -1856,7 +1856,7 @@ function openInvite() {
 }
 async function openShare(i) {
   const m = dialog({ title: `Поделиться «${i.name}»`, body: `
-    <div class="share-hero"><img src="${esc(iconSrc(i.icon, i.name))}" alt=""><div><b>${esc(i.name)}</b><div class="hint-text">Minecraft ${esc(i.mcVersion)} · ${LOADER_NAME[i.loader]}</div></div></div>
+    <div class="share-hero"><img decoding="async" src="${esc(iconSrc(i.icon, i.name))}" alt=""><div><b>${esc(i.name)}</b><div class="hint-text">Minecraft ${esc(i.mcVersion)} · ${LOADER_NAME[i.loader]}</div></div></div>
     <div class="share-opt"><div class="so-ic"><i class="ic ic-send"></i></div><div class="grow"><b>Сообщение для друга</b><div class="hint-text">Ссылка на лаунчер и код сборки одним текстом. Вставь в Telegram, Viber или Discord: другу останется скачать лаунчер и открыть его.</div></div><button class="btn accent" data-invite disabled><i class="ic ic-copy"></i>Скопировать</button></div>
     <div class="share-opt"><div class="so-ic"><i class="ic ic-link"></i></div><div class="grow"><b>Только код сборки</b><div class="hint-text">Если у друга уже есть OneLauncher.</div><textarea class="code-box" id="shCode" rows="2" readonly>Считаю моды…</textarea></div><button class="btn" data-code disabled><i class="ic ic-copy"></i>Код</button></div>
     <div class="share-opt"><div class="so-ic"><i class="ic ic-box"></i></div><div class="grow"><b>Файл .mrpack</b><div class="hint-text">Вместе с настройками модов. Открывается в OneLauncher и других лаунчерах через импорт файла.</div></div><button class="btn" data-file><i class="ic ic-download"></i>Сохранить</button></div>
@@ -1924,7 +1924,7 @@ const applyIdle = () => {
 window.addEventListener('blur', () => { IDLE.blur = true; applyIdle(); });
 window.addEventListener('focus', () => { IDLE.blur = false; applyIdle(); });
 document.addEventListener('visibilitychange', () => { IDLE.hidden = document.hidden; applyIdle(); });
-api.on('perf:game', on => { IDLE.game = !!on; applyIdle(); });
+api.on('perf:game', on => { IDLE.game = !!on; applyIdle(); if (on && NAV.page !== 'skins') dropSkinViewer(); });
 
 // ИИ-помощник: чат, который собирает и правит сборку
 const AI = { loaded: false, plan: null, busy: false, live: null };
@@ -1940,7 +1940,7 @@ const mascotState = st => { const a = $('#aiAvatar'); if (a) a.dataset.state = s
 
 function aiMsg(role, html) {
   const box = $('#aiMsgs');
-  const m = el(`<div class="msg ${role}">${role === 'bot' ? '<div class="mascot xs"><img src="mascot.png" alt=""></div>' : ''}<div class="bubble">${html}</div></div>`);
+  const m = el(`<div class="msg ${role}">${role === 'bot' ? '<div class="mascot xs"><img decoding="async" src="mascot.png" alt=""></div>' : ''}<div class="bubble">${html}</div></div>`);
   box.appendChild(m);
   box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
   return $('.bubble', m);
@@ -1957,7 +1957,7 @@ function renderAiPack() {
   const p = AI.plan;
   $('.ai2')?.classList.toggle('has-pack', !!p);
   if (!p) {
-    box.innerHTML = `<div class="pack-empty"><div class="mascot lg" data-state="idle"><img src="mascot.png" alt=""></div><h2>Здесь появится сборка</h2><p>Опиши её в чате слева: я подберу моды, проверю совместимость с версией игры и покажу, зачем каждый мод.</p></div>`;
+    box.innerHTML = `<div class="pack-empty"><div class="mascot lg" data-state="idle"><img decoding="async" src="mascot.png" alt=""></div><h2>Здесь появится сборка</h2><p>Опиши её в чате слева: я подберу моды, проверю совместимость с версией игры и покажу, зачем каждый мод.</p></div>`;
     return;
   }
   box.innerHTML = `
@@ -2100,7 +2100,7 @@ async function loadMarquee() {
     const list = await api.call('mr:random', 40);
     const TYPE = { mod: 'Мод', modpack: 'Модпак', resourcepack: 'Ресурспак', shader: 'Шейдер', datapack: 'Датапак', plugin: 'Плагин' };
     const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + ' млн' : n >= 1e3 ? Math.round(n / 1e3) + ' тыс' : n;
-    const html = list.map(p => `<div class="mq-card" data-id="${esc(p.id)}" data-type="${esc(p.project_type)}" data-title="${esc(p.title)}"><img src="${esc(iconSrc(p.icon_url, p.title))}" alt="" /><div><div class="t">${esc(p.title)}</div><div class="d">${TYPE[p.project_type] || ''} · ${fmt(p.downloads)} загрузок</div></div></div>`).join('');
+    const html = list.map(p => `<div class="mq-card" data-id="${esc(p.id)}" data-type="${esc(p.project_type)}" data-title="${esc(p.title)}"><img decoding="async" src="${esc(iconSrc(p.icon_url, p.title))}" alt="" /><div><div class="t">${esc(p.title)}</div><div class="d">${TYPE[p.project_type] || ''} · ${fmt(p.downloads)} загрузок</div></div></div>`).join('');
     tracks[0].innerHTML = html + html;
     $$('img', tracks[0]).forEach(img => imgFallback(img, img.closest('.mq-card').dataset.title));
   } catch (e) {
@@ -2218,8 +2218,22 @@ function skinFront(dataUrl) {
     im.src = dataUrl;
   });
 }
+// 3D-просмотрщик скинов тяжёлый (почти 0,5 МБ), грузим его только когда открыли страницу скинов
+let svLoad = null;
+function loadSkinview() {
+  if (window.skinview3d) return Promise.resolve();
+  return svLoad ||= new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/skinview3d.bundle.js'; sc.onload = res; sc.onerror = () => { svLoad = null; res(); }; document.head.appendChild(sc); });
+}
+// освобождаем видеопамять, когда 3D-модель не нужна (идёт игра)
+function dropSkinViewer() {
+  if (!SKIN.viewer) return;
+  try { SKIN.viewer.dispose(); } catch {}
+  SKIN.viewer = null;
+  const c = $('#skinCanvas'); if (c) c.replaceWith(c.cloneNode(false));
+}
 async function renderSkins() {
-  SKIN.data = await api.call('skin:get').catch(() => null);
+  const [data] = await Promise.all([api.call('skin:get').catch(() => null), loadSkinview()]);
+  SKIN.data = data;
   const canvas = $('#skinCanvas'), stage = canvas.parentElement;
   const model = SKIN.data?.model === 'slim' ? 'slim' : 'default';
   if (!SKIN.viewer && window.skinview3d) {
@@ -2265,7 +2279,7 @@ async function renderSkins() {
       </div>
       <div class="row nowrap"><button class="btn" id="skPick"><i class="ic ic-upload"></i>Свой PNG</button><input type="text" id="skNick" placeholder="или ник игрока с лицензией" spellcheck="false"><button class="btn primary" id="skNickGo">Взять</button></div>
     </div>
-    ${hist.length ? `<div class="card sk-card"><div class="sk-h"><b>Мои скины</b><span class="muted">${hist.length}</span></div><div class="sk-hist">${hist.map(h => `<button class="sk-hi ${d && d.dataUrl === h.dataUrl ? 'on' : ''}" data-id="${esc(h.id)}" title="${esc(h.source || '')}"><img data-src="${esc(h.dataUrl)}" alt=""><i class="sk-x" data-x title="Убрать из списка">×</i></button>`).join('')}</div></div>` : ''}
+    ${hist.length ? `<div class="card sk-card"><div class="sk-h"><b>Мои скины</b><span class="muted">${hist.length}</span></div><div class="sk-hist">${hist.map(h => `<button class="sk-hi ${d && d.dataUrl === h.dataUrl ? 'on' : ''}" data-id="${esc(h.id)}" title="${esc(h.source || '')}"><img decoding="async" data-src="${esc(h.dataUrl)}" alt=""><i class="sk-x" data-x title="Убрать из списка">×</i></button>`).join('')}</div></div>` : ''}
     ${d ? '<button class="btn ghost" id="skClear"><i class="ic ic-trash"></i>Вернуть стандартный</button>' : ''}
     <div class="hint-text sk-note">Скин работает в любой сборке, даже в ванильной, без модов: лаунчер сам подставляет его при запуске. Пока его видишь только ты: у друзей с офлайн-ником игра твой скин не знает.</div>`;
   const side = $('#skinSide');
@@ -2348,7 +2362,7 @@ function drawServerCard(sv) {
   const fill = st.players ? Math.min(100, (st.players.online / Math.max(1, st.players.max)) * 100) : 0;
   card.className = `srv ${st.loading ? 'loading' : st.error ? 'off' : st.online ? 'on' : ''}`;
   card.innerHTML = `
-    <img class="srv-ico" src="${esc(st.favicon || monogram(sv.name))}" alt="">
+    <img decoding="async" class="srv-ico" src="${esc(st.favicon || monogram(sv.name))}" alt="">
     <div class="srv-main">
       <div class="srv-t"><b>${esc(sv.name)}</b><code>${esc(sv.address)}</code></div>
       <div class="srv-motd">${st.loading ? '<span class="muted">Опрашиваю сервер…</span>' : st.error ? `<span class="code-bad">${esc(st.error)}</span>` : motdHtml(st.motd || [])}</div>
@@ -2423,7 +2437,7 @@ async function renderStats() {
       </div>
     </div>
     <div class="card st-box"><div class="st-bh"><b>Любимые сборки</b></div>
-      ${top.length ? top.map((i, k) => `<div class="st-top" style="--i:${k}"><img data-id="${esc(i.id)}" alt=""><span class="grow"><b>${esc(i.name)}</b><em><i style="--w:${(i.playTime / top[0].playTime) * 100}%"></i></em></span><span class="muted">${fmtTime(i.playTime)}</span></div>`).join('') : '<div class="empty">Поиграй немного, и тут появится статистика.</div>'}
+      ${top.length ? top.map((i, k) => `<div class="st-top" style="--i:${k}"><img decoding="async" data-id="${esc(i.id)}" alt=""><span class="grow"><b>${esc(i.name)}</b><em><i style="--w:${(i.playTime / top[0].playTime) * 100}%"></i></em></span><span class="muted">${fmtTime(i.playTime)}</span></div>`).join('') : '<div class="empty">Поиграй немного, и тут появится статистика.</div>'}
     </div>`;
   $$('.st-top img', box).forEach(img => setIcon(img, S.instances.find(x => x.id === img.dataset.id)));
   $('#stYear', box).onclick = () => openYear();
@@ -2456,7 +2470,7 @@ async function openBackups(i, onDone) {
 }
 async function openImportSaves(i, onDone) {
   const list = await api.call('saves:official').catch(() => []);
-  const m = dialog({ title: 'Миры из обычного Minecraft', body: list.length ? `<div class="hint-text">Это миры из папки .minecraft (официальный лаунчер и TLauncher). Выбери, какие скопировать в «${esc(i.name)}». Оригиналы останутся на месте.</div><div class="imp-list">${list.map((w, k) => `<label class="imp" style="--i:${k}"><input type="checkbox" data-k="${k}"><img src="${esc(w.icon || monogram(w.name))}" alt=""><span class="grow"><b>${esc(w.name)}</b><small>${esc(new Date(w.mtime).toLocaleDateString('ru-RU'))}</small></span></label>`).join('')}</div>` : '<div class="empty"><b>Миров не нашёл</b>В папке .minecraft нет сохранений.</div>', footer: `<span class="grow"></span><button class="btn" data-c>Отмена</button>${list.length ? '<button class="btn primary" data-i>Скопировать</button>' : ''}` });
+  const m = dialog({ title: 'Миры из обычного Minecraft', body: list.length ? `<div class="hint-text">Это миры из папки .minecraft (официальный лаунчер и TLauncher). Выбери, какие скопировать в «${esc(i.name)}». Оригиналы останутся на месте.</div><div class="imp-list">${list.map((w, k) => `<label class="imp" style="--i:${k}"><input type="checkbox" data-k="${k}"><img decoding="async" src="${esc(w.icon || monogram(w.name))}" alt=""><span class="grow"><b>${esc(w.name)}</b><small>${esc(new Date(w.mtime).toLocaleDateString('ru-RU'))}</small></span></label>`).join('')}</div>` : '<div class="empty"><b>Миров не нашёл</b>В папке .minecraft нет сохранений.</div>', footer: `<span class="grow"></span><button class="btn" data-c>Отмена</button>${list.length ? '<button class="btn primary" data-i>Скопировать</button>' : ''}` });
   $('[data-c]', m.root).onclick = m.close;
   const go4 = $('[data-i]', m.root);
   if (go4) go4.onclick = async () => {
@@ -2506,7 +2520,7 @@ function openPalette() {
     const q = inp.value.trim();
     shown = all.map(x => ({ x, s: fuzzy(q, x.label + ' ' + (x.hint || '')) })).filter(r => r.s > 0).sort((a, b) => b.s - a.s).slice(0, 9).map(r => r.x);
     sel = Math.min(sel, Math.max(0, shown.length - 1));
-    listEl.innerHTML = shown.map((x, k) => `<button class="pal-it ${k === sel ? 'on' : ''}" data-k="${k}">${x.inst ? '<img alt="">' : `<i class="ic ic-${x.icon}"></i>`}<span>${esc(x.label)}</span><small>${esc(x.hint || '')}</small></button>`).join('') || '<div class="pal-empty">Ничего не нашёл</div>';
+    listEl.innerHTML = shown.map((x, k) => `<button class="pal-it ${k === sel ? 'on' : ''}" data-k="${k}">${x.inst ? '<img decoding="async" alt="">' : `<i class="ic ic-${x.icon}"></i>`}<span>${esc(x.label)}</span><small>${esc(x.hint || '')}</small></button>`).join('') || '<div class="pal-empty">Ничего не нашёл</div>';
     $$('.pal-it img', listEl).forEach((img, n) => { const it = shown[+img.closest('[data-k]').dataset.k]; setIcon(img, it.inst); });
   };
   const close = () => { o.classList.add('out'); setTimeout(() => o.remove(), 150); };
@@ -3000,7 +3014,7 @@ async function openYear() {
   if (!top.length) { g.fillStyle = 'rgba(255,255,255,.5)'; g.font = font(500, 32); g.fillText('Ещё впереди', 80, 1170); }
 
   const url = c.toDataURL('image/png');
-  const m = dialog({ title: `Мой год в Minecraft ${year}`, body: `<img class="year-img" src="${url}" alt="">`, footer: `<span class="grow"></span><button class="btn" data-copy><i class="ic ic-copy"></i>Копировать</button><button class="btn ok" data-save><i class="ic ic-download"></i>Сохранить</button>` });
+  const m = dialog({ title: `Мой год в Minecraft ${year}`, body: `<img decoding="async" class="year-img" src="${url}" alt="">`, footer: `<span class="grow"></span><button class="btn" data-copy><i class="ic ic-copy"></i>Копировать</button><button class="btn ok" data-save><i class="ic ic-download"></i>Сохранить</button>` });
   $('[data-copy]', m.root).onclick = async () => { await api.call('clipboard:image', url).then(() => toast('Картинка скопирована: вставь её другу в чат')).catch(e => toast(e.message, true)); };
   $('[data-save]', m.root).onclick = async () => { const f = await api.call('file:saveImage', url, `Мой год в Minecraft ${year}.png`).catch(e => toast(e.message, true)); if (f) toast('Сохранено'); };
 }

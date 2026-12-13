@@ -33,6 +33,7 @@ const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmAr
 const readJSON = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } };
 const writeJSON = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
 extras.init(ROOT, readJSON, writeJSON);
+content.initMetaCache(path.join(ROOT, 'cache', 'jarmeta.json'));
 // ключ CurseForge по умолчанию (свой ключ из настроек важнее)
 const BUILTIN_CF_KEY = '$2a$10$BenzcYd03klQgCrYJE3jnOLAByKLORUoeyKS/jAVHNfEQmsk/R7A6';
 const getSettings = () => ({ ...DEFAULTS, ...readJSON(SETTINGS_FILE, {}) });
@@ -174,6 +175,9 @@ async function ensureLoader(inst) {
     inst.loaderVersion = (vs.find(v => v.stable) || vs[0]).version;
     saveInst(inst);
   }
+  // профиль уже скачан: запуск без сети и без ожидания
+  const known = `${inst.loader}-loader-${inst.loaderVersion}-${inst.mcVersion}`;
+  if (fs.existsSync(path.join(DATA, 'versions', known, `${known}.json`))) return { custom: known };
   const profile = await getJSON(meta.profile(inst.mcVersion, inst.loaderVersion));
   const file = path.join(DATA, 'versions', profile.id, `${profile.id}.json`);
   if (!fs.existsSync(file)) writeJSON(file, profile);
@@ -195,10 +199,9 @@ async function launch(id, extra = {}) {
   }
   const loaderInfo = (await ensureLoader(inst)) || {};
   const custom = loaderInfo.custom;
-  // бэкап миров перед игрой
-  if (inst.autoBackup) {
-    ev('status', 'Бэкап миров…');
-    try { const n = await extras.autoBackup(id, path.join(gameDir(id), 'saves')); if (n) ev('status', `Сохранил копию миров: ${n}`); } catch {}
+  // первый запуск: графика сразу под компьютер (если игрок не перенёс свои настройки)
+  if (!fs.existsSync(path.join(gameDir(id), 'options.txt'))) {
+    try { const gpu = await gpuName(); const g = await four.autoGraphics(id, gpu); ev('log', `[OneLauncher] Графика подобрана: ${g.name}, дальность ${g.renderDistance}\n`); } catch {}
   }
   // свой скин без лицензии: authlib-injector + локальный сервер профилей (работает в любой версии, без модов)
   const nick = (s.username || 'Player').trim();
@@ -266,6 +269,9 @@ async function launch(id, extra = {}) {
   const packInfo = { n: inst.name, v: inst.mcVersion, l: inst.loader };
   friends.publish({ st: 'playing', pack: packInfo, addr: null, code: null });
   send('perf:game', true);
+  launcherPriority(true);
+  // освобождаем память лаунчера под игру
+  setTimeout(() => { try { win?.webContents.session.clearCache(); } catch {} }, 5000);
   if (s.closeOnLaunch) win?.minimize();
 
   proc.on('close', code => {
@@ -274,10 +280,13 @@ async function launch(id, extra = {}) {
     const cur = loadInst(id);
     if (cur) { cur.playTime = (cur.playTime || 0) + (Date.now() - started); cur.lastPlayed = Date.now(); saveInst(cur); }
     try { extras.sessionAdd({ id, name: cur?.name || inst.name, start: started, end: Date.now() }); } catch {}
+    // копия миров после игры, в фоне: запуск не ждёт архивации
+    if (cur?.autoBackup) setTimeout(() => extras.autoBackup(id, path.join(gameDir(id), 'saves')).catch(() => {}), 3000);
     let info = null;
     if (code) { try { info = analyzeCrash(gameDir(id), started); } catch {} }
     ev('closed', { code, reason: EXIT_CODES[code] || null, crash: info });
     send('perf:game', running.size > 0);
+    if (!running.size) launcherPriority(false);
     if (!running.size) { discord.setActivity(null); clipsOn(false); }
     if (s.closeOnLaunch) win?.restore();
   });
@@ -296,8 +305,22 @@ function autoRam() {
 // Старые версии: настроенный G1 с короткими паузами.
 const FAST_JVM = '-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=40 -XX:G1HeapRegionSize=16M -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:+ParallelRefProcEnabled -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:+PerfDisableSharedMem -Dfile.encoding=UTF-8';
 function smartJvm(major, ram) {
-  if (major >= 21 && ram >= 4096) return `-XX:+UseZGC${major < 23 ? ' -XX:+ZGenerational' : ''} -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem -XX:+UseStringDeduplication -Dfile.encoding=UTF-8`;
-  return FAST_JVM;
+  // Java 25+: компактные заголовки объектов, памяти на 10–20% меньше
+  const compact = major >= 25 ? ' -XX:+UseCompactObjectHeaders' : '';
+  if (major >= 21 && ram >= 4096) return `-XX:+UseZGC${major < 23 ? ' -XX:+ZGenerational' : ''} -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem -XX:+UseStringDeduplication${compact} -Dfile.encoding=UTF-8`;
+  return FAST_JVM + compact;
+}
+let gpuCache = null;
+async function gpuName() {
+  if (gpuCache !== null) return gpuCache;
+  try { const g = await app.getGPUInfo('basic'); const d = (g.gpuDevice || []).find(x => x.active) || (g.gpuDevice || [])[0]; gpuCache = d?.deviceString || g.auxAttributes?.glRenderer || ''; } catch { gpuCache = ''; }
+  return gpuCache;
+}
+// Пока идёт игра, лаунчер уступает процессор: его процессы получают низкий приоритет
+function launcherPriority(low) {
+  const os = require('os');
+  const pr = low ? os.constants.priority.PRIORITY_BELOW_NORMAL : os.constants.priority.PRIORITY_NORMAL;
+  try { for (const m of app.getAppMetrics()) { try { os.setPriority(m.pid, pr); } catch {} } } catch {}
 }
 
 const EXIT_CODES = {
@@ -642,17 +665,13 @@ h('profile:info', () => four.profileInfo());
 h('profile:save', id => four.profileSave(id));
 h('profile:apply', id => four.profileApply(id, { force: true }));
 h('profile:clear', () => four.profileClear());
-h('gfx:auto', async id => {
-  let gpu = '';
-  try { const g = await app.getGPUInfo('basic'); const d = (g.gpuDevice || []).find(x => x.active) || (g.gpuDevice || [])[0]; gpu = d?.deviceString || g.auxAttributes?.glRenderer || ''; } catch {}
-  return four.autoGraphics(id, gpu);
-});
+h('gfx:auto', async id => four.autoGraphics(id, await gpuName()));
 h('import:scan', () => four.importScan());
 h('import:run', (item, opts) => four.importOne(item, opts || {}));
 h('pack:check', id => four.packCheck(loadInst(id)));
 h('pack:update', async (id, versionId) => {
   if (running.has(id)) throw new Error('Сначала закрой игру');
-  try { extras.autoBackup(id, gameDir(id)); } catch {}
+  try { await extras.autoBackup(id, path.join(gameDir(id), 'saves')); } catch {}
   return four.packUpdate(loadInst(id), versionId, p => send('pack:progress', p));
 });
 h('discord:status', () => discord.status());
@@ -713,8 +732,12 @@ h('friend:setup', async id => {
   for (const m of FRIEND_MODS) {
     if (have.includes(m.token)) continue;
     send('pack:progress', { task: `Игра с другом: ${m.title}`, current: added.length + unavailable.length, total: FRIEND_MODS.length });
-    try { await content.installProject(inst, gameDir(id), m.slug, 'mod'); added.push(m.title); }
-    catch { unavailable.push(m.title); }
+    if (m.only && !m.only.test(inst.loader)) continue;
+    let ok = false;
+    for (const slug of [m.slug, ...(m.alt || [])]) {
+      try { await content.installProject(inst, gameDir(id), slug, 'mod'); added.push(slug === m.slug ? m.title : slug); ok = true; break; } catch {}
+    }
+    if (!ok) unavailable.push(m.title);
   }
   saveInst(inst);
   send('pack:progress', null);
@@ -840,7 +863,8 @@ h('dialog:pick', async kind => {
 });
 // Оптимизация в один клик: ставим проверенный набор модов на FPS
 const OPTIMIZE = [
-  { slug: 'sodium', title: 'Sodium', why: 'рендер, главный прирост FPS', clash: /optifabric|optifine|embeddium|rubidium/ },
+  { slug: 'sodium', alt: ['embeddium'], title: 'Sodium', why: 'рендер, главный прирост FPS', clash: /optifabric|optifine|embeddium|rubidium/ },
+  { slug: 'moreculling', title: 'More Culling', why: 'не рисует скрытые грани блоков', only: /fabric|quilt/ },
   { slug: 'lithium', title: 'Lithium', why: 'быстрее логика мира' },
   { slug: 'ferrite-core', title: 'FerriteCore', why: 'меньше расход памяти' },
   { slug: 'modernfix', title: 'ModernFix', why: 'быстрый запуск и меньше памяти' },

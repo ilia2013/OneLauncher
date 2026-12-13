@@ -205,7 +205,7 @@ async function renderStage() {
       img.onload = () => show(img);
     }
   }
-  if (SNOW.on && !$('#snow')) setSnow(true);
+  if (SNOW.on && !$('#snow')) setFx(SNOW.kind, theme().fxAmount);
   const d = await loadNews();
   const n = d.news.find(x => /Java/.test(x.category)) || d.news[0], sn = $('#stageNews');
   if (n) {
@@ -2629,46 +2629,51 @@ document.addEventListener('keydown', e => {
 
 // ---------- Оформление ----------
 const THEMES = {
-  graphite: { name: 'Графит', c: ['#101113', '#16171a', '#1a1b1f', '#202126', '#292a30', '#33343b'] },
-  midnight: { name: 'Полночь', c: ['#0b0f1a', '#0f1424', '#131a2c', '#182036', '#1f2842', '#28324f'] },
-  oled: { name: 'Чёрная', c: ['#000000', '#050506', '#0c0c0e', '#121215', '#1a1a1e', '#232328'] },
-  forest: { name: 'Лес', c: ['#0b120e', '#0f1712', '#131d17', '#18251d', '#1f2e25', '#28392e'] },
-  sunset: { name: 'Закат', c: ['#14100e', '#191412', '#1f1916', '#261f1b', '#2f2722', '#39302a'] },
-  violet: { name: 'Фиалка', c: ['#110e18', '#15111e', '#1b1626', '#211b2e', '#29223a', '#322a46'] },
-  ocean: { name: 'Океан', c: ['#07141a', '#0a1a21', '#0e212a', '#132a34', '#193540', '#21414e'] },
-  nether: { name: 'Незер', c: ['#160a0a', '#1c0d0d', '#231111', '#2c1616', '#381c1c', '#452424'] },
-  end: { name: 'Энд', c: ['#0d0a14', '#120e1b', '#171223', '#1d172c', '#251d38', '#2e2545'] },
-  coffee: { name: 'Кофе', c: ['#13100d', '#191511', '#1f1a15', '#27211b', '#302821', '#3a3129'] },
-  slate: { name: 'Сланец', c: ['#0f1215', '#14181c', '#191e23', '#1f252b', '#272e35', '#313941'] },
-  mint: { name: 'Мята', c: ['#0a1412', '#0e1a17', '#12211d', '#172924', '#1e332d', '#263e37'] },
-  wine: { name: 'Вино', c: ['#140a10', '#1a0e15', '#21121b', '#291722', '#331d2b', '#3e2435'] },
-  ice: { name: 'Лёд', c: ['#0c1218', '#10171f', '#141d27', '#1a2430', '#212d3b', '#2a3747'] },
-  olive: { name: 'Олива', c: ['#11120b', '#16170f', '#1c1d13', '#232418', '#2b2c1e', '#353626'] },
-  steel: { name: 'Сталь', c: ['#121314', '#17181a', '#1c1e20', '#232527', '#2c2e31', '#36393c'] },
-  amber: { name: 'Янтарь', c: ['#15110a', '#1b160d', '#221b11', '#2a2215', '#342a1b', '#3f3322'] },
-  cosmos: { name: 'Космос', c: ['#08081a', '#0c0c22', '#10102b', '#151535', '#1b1b42', '#232350'] },
-  light: { name: 'Светлая', light: true, c: ['#eef0f3', '#e4e7ec', '#ffffff', '#f3f4f6', '#e8eaee', '#dcdfe5'] },
-  paper: { name: 'Бумага', light: true, c: ['#f3efe7', '#e9e3d7', '#fffdf8', '#f6f2ea', '#ece6da', '#e0d8c9'] },
+  graphite: { name: 'Графит', acc: '#2ea84a', fx: 'none', c: ['#101113', '#16171a', '#1a1b1f', '#202126', '#292a30', '#33343b'] },
+  midnight: { name: 'Полночь', acc: '#3b82f6', fx: 'stars', c: ['#0b0f1a', '#0f1424', '#131a2c', '#182036', '#1f2842', '#28324f'] },
+  oled: { name: 'Чёрная', acc: '#e5e7eb', fx: 'none', c: ['#000000', '#050506', '#0c0c0e', '#121215', '#1a1a1e', '#232328'] },
+  forest: { name: 'Лес', acc: '#22c55e', fx: 'leaves', c: ['#0b120e', '#0f1712', '#131d17', '#18251d', '#1f2e25', '#28392e'] },
+  sunset: { name: 'Закат', acc: '#f97316', fx: 'embers', c: ['#14100e', '#191412', '#1f1916', '#261f1b', '#2f2722', '#39302a'] },
+  violet: { name: 'Фиалка', acc: '#a855f7', fx: 'stars', c: ['#110e18', '#15111e', '#1b1626', '#211b2e', '#29223a', '#322a46'] },
+  ocean: { name: 'Океан', acc: '#06b6d4', fx: 'rain', c: ['#07141a', '#0a1a21', '#0e212a', '#132a34', '#193540', '#21414e'] },
+  nether: { name: 'Незер', acc: '#f97316', fx: 'embers', c: ['#160a0a', '#1c0d0d', '#231111', '#2c1616', '#381c1c', '#452424'] },
+  end: { name: 'Энд', acc: '#c084fc', fx: 'stars', c: ['#0d0a14', '#120e1b', '#171223', '#1d172c', '#251d38', '#2e2545'] },
+  coffee: { name: 'Кофе', acc: '#d97706', fx: 'none', c: ['#13100d', '#191511', '#1f1a15', '#27211b', '#302821', '#3a3129'] },
+  slate: { name: 'Сланец', acc: '#0ea5e9', fx: 'none', c: ['#0f1215', '#14181c', '#191e23', '#1f252b', '#272e35', '#313941'] },
+  mint: { name: 'Мята', acc: '#10b981', fx: 'leaves', c: ['#0a1412', '#0e1a17', '#12211d', '#172924', '#1e332d', '#263e37'] },
+  wine: { name: 'Вино', acc: '#f472b6', fx: 'petals', c: ['#140a10', '#1a0e15', '#21121b', '#291722', '#331d2b', '#3e2435'] },
+  ice: { name: 'Лёд', acc: '#7dd3fc', fx: 'snow', c: ['#0c1218', '#10171f', '#141d27', '#1a2430', '#212d3b', '#2a3747'] },
+  olive: { name: 'Олива', acc: '#84cc16', fx: 'leaves', c: ['#11120b', '#16170f', '#1c1d13', '#232418', '#2b2c1e', '#353626'] },
+  steel: { name: 'Сталь', acc: '#94a3b8', fx: 'rain', c: ['#121314', '#17181a', '#1c1e20', '#232527', '#2c2e31', '#36393c'] },
+  amber: { name: 'Янтарь', acc: '#eab308', fx: 'embers', c: ['#15110a', '#1b160d', '#221b11', '#2a2215', '#342a1b', '#3f3322'] },
+  cosmos: { name: 'Космос', acc: '#818cf8', fx: 'stars', c: ['#08081a', '#0c0c22', '#10102b', '#151535', '#1b1b42', '#232350'] },
+  light: { name: 'Светлая', acc: '#2563eb', fx: 'none', light: true, c: ['#eef0f3', '#e4e7ec', '#ffffff', '#f3f4f6', '#e8eaee', '#dcdfe5'] },
+  paper: { name: 'Бумага', acc: '#b45309', fx: 'petals', light: true, c: ['#f3efe7', '#e9e3d7', '#fffdf8', '#f6f2ea', '#ece6da', '#e0d8c9'] },
 };
 // Готовые стили: тема, акцент, шрифт и форма сразу
 const PRESETS = [
   { name: 'Классика', base: 'graphite', accent: '#2ea84a', font: 'inter', radius: 1, glow: true },
-  { name: 'Незер', base: 'nether', accent: '#f97316', font: 'bahn', radius: 0.8, glow: true },
-  { name: 'Энд', base: 'end', accent: '#c084fc', font: 'inter', radius: 1.2, glow: true },
-  { name: 'Океан', base: 'ocean', accent: '#06b6d4', font: 'inter', radius: 1.3, glow: true },
-  { name: 'Зима', base: 'ice', accent: '#7dd3fc', font: 'segoe', radius: 1.1, glow: true, snow: true },
+  { name: 'Незер', fx: 'embers', base: 'nether', accent: '#f97316', font: 'bahn', radius: 0.8, glow: true },
+  { name: 'Энд', fx: 'stars', base: 'end', accent: '#c084fc', font: 'inter', radius: 1.2, glow: true },
+  { name: 'Океан', fx: 'rain', base: 'ocean', accent: '#06b6d4', font: 'inter', radius: 1.3, glow: true },
+  { name: 'Зима', base: 'ice', accent: '#7dd3fc', font: 'segoe', radius: 1.1, glow: true, fx: 'snow' },
   { name: 'Неон', base: 'oled', accent: '#22d3ee', font: 'bahn', radius: 0.6, glow: true },
-  { name: 'Сакура', base: 'wine', accent: '#f472b6', font: 'segoe', radius: 1.5, glow: true },
+  { name: 'Сакура', base: 'wine', accent: '#f472b6', font: 'segoe', radius: 1.5, glow: true, fx: 'petals' },
   { name: 'Минимал', base: 'oled', accent: '#e5e7eb', font: 'segoe', radius: 0.4, glow: false },
   { name: 'Терминал', base: 'oled', accent: '#22c55e', font: 'mono', radius: 0.2, glow: false },
-  { name: 'Золото', base: 'amber', accent: '#eab308', font: 'bahn', radius: 0.9, glow: true },
-  { name: 'Космос', base: 'cosmos', accent: '#818cf8', font: 'inter', radius: 1.2, glow: true },
+  { name: 'Золото', base: 'amber', accent: '#eab308', font: 'bahn', radius: 0.9, glow: true, fx: 'embers' },
+  { name: 'Космос', fx: 'stars', base: 'cosmos', accent: '#818cf8', font: 'inter', radius: 1.2, glow: true },
   { name: 'День', base: 'light', accent: '#2563eb', font: 'segoe', radius: 1, glow: false },
 ];
 const ACCENTS = ['#2ea84a', '#22c55e', '#10b981', '#14b8a6', '#06b6d4', '#0ea5e9', '#3b82f6', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef', '#ec4899', '#f43f5e', '#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16'];
 const FONTS = { inter: ['Inter', 'Inter, "Segoe UI", sans-serif'], segoe: ['Segoe UI', '"Segoe UI", system-ui, sans-serif'], bahn: ['Bahnschrift', 'Bahnschrift, "Segoe UI", sans-serif'], mono: ['Моноширинный', '"Cascadia Code", Consolas, monospace'] };
-const THEME_DEFAULT = { base: 'graphite', accent: '#2ea84a', radius: 1, zoom: 1, font: 'inter', motion: 'full', sidebar: 'full', dim: 35, snow: false, glow: true };
-const theme = () => ({ ...THEME_DEFAULT, ...(S.settings.theme || {}) });
+const THEME_DEFAULT = { base: 'graphite', accent: '#2ea84a', radius: 1, zoom: 1, font: 'inter', motion: 'full', sidebar: 'full', dim: 35, fx: 'none', glow: true, ambient: true, autoAccent: true, fxAmount: 1 };
+const EFFECTS = [['none', 'Нет'], ['snow', 'Снег'], ['embers', 'Искры'], ['stars', 'Звёзды'], ['petals', 'Лепестки'], ['leaves', 'Листья'], ['rain', 'Дождь']];
+const theme = () => {
+  const t = { ...THEME_DEFAULT, ...(S.settings.theme || {}) };
+  if (t.snow && (!S.settings.theme || !('fx' in S.settings.theme))) t.fx = 'snow'; // старые настройки
+  return t;
+};
 const hexRgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
 const mix = (h, k) => '#' + hexRgb(h).map(v => Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)).toString(16).padStart(2, '0')).join('');
 // Своя тема из одного цвета: строим 6 оттенков от тёмного к светлому
@@ -2692,6 +2697,7 @@ function applyTheme(t = theme()) {
   // на светлом акценте белый текст не читается
   r.setProperty('--accent-ink', (R * 299 + G * 587 + B * 114) / 1000 > 175 ? '#111' : '#fff');
   r.setProperty('--rk', t.radius);
+  document.body.classList.toggle('ambient', !!t.ambient);
   r.setProperty('--stage-dim', (t.dim / 100).toFixed(2));
   document.documentElement.style.fontFamily = (FONTS[t.font] || FONTS.inter)[1];
   document.body.classList.toggle('calm', t.motion === 'calm');
@@ -2699,10 +2705,15 @@ function applyTheme(t = theme()) {
   document.body.classList.toggle('sb-compact', t.sidebar === 'compact');
   document.body.classList.toggle('no-glow', !t.glow);
   api.call('ui:zoom', t.zoom).catch(() => {});
-  setSnow(t.snow);
+  setFx(t.fx, t.fxAmount);
   requestAnimationFrame(() => { moveSbInd(); moveInk(); });
 }
 async function saveTheme(patch) {
+  // плавный переход цветов только в момент смены темы, чтобы не нагружать интерфейс постоянно
+  if (('base' in patch || 'accent' in patch || 'baseColor' in patch) && theme().motion !== 'off') {
+    document.documentElement.classList.add('theming');
+    clearTimeout(saveTheme.tr); saveTheme.tr = setTimeout(() => document.documentElement.classList.remove('theming'), 450);
+  }
   const t = { ...theme(), ...patch };
   S.settings.theme = t; applyTheme(t);
   clearTimeout(saveTheme.t);
@@ -2719,8 +2730,9 @@ function renderThemePage() {
         <div class="th-presets">${PRESETS.map((p, n) => { const b = THEMES[p.base]; return `<button class="th-preset" data-preset="${n}" style="--b0:${b.c[0]};--b1:${b.c[2]};--b2:${b.c[4]};--a:${p.accent};--pr:${Math.round(10 * p.radius)}px;font-family:${FONTS[p.font][1].replace(/"/g, '&quot;')}"><span class="tp-win"><i class="tp-side"></i><i class="tp-card"></i><i class="tp-btn"></i></span><b style="color:${b.light ? '#16181d' : '#f1f2f4'}">${p.name}</b></button>`; }).join('')}</div>
       </section>
       <section class="card th-card th-wide"><b>Тема</b>
-        <div class="th-bases">${Object.entries(THEMES).map(([k, v]) => `<button class="th-base ${t.base === k ? 'on' : ''}" data-base="${k}" style="--b0:${v.c[0]};--b1:${v.c[1]};--b2:${v.c[3]};--b3:${v.c[5]}"><span class="th-prev"><i></i><i></i><i></i></span><b>${v.name}</b></button>`).join('')}
-          <label class="th-base th-own ${t.base === 'custom' ? 'on' : ''}" title="Свой цвет фона" style="--b0:${customBase(t.baseColor || '#1a1b2e').c[0]};--b1:${customBase(t.baseColor || '#1a1b2e').c[1]};--b2:${customBase(t.baseColor || '#1a1b2e').c[3]};--b3:${customBase(t.baseColor || '#1a1b2e').c[5]}"><span class="th-prev"><i></i><i></i><i></i></span><b>Свой цвет</b><input type="color" id="thBase" value="${t.baseColor || '#1a1b2e'}"></label></div>
+        <div class="th-bases">${Object.entries(THEMES).map(([k, v]) => `<button class="th-base ${t.base === k ? 'on' : ''} ${v.light ? 'is-light' : ''}" data-base="${k}" style="--b0:${v.c[0]};--b1:${v.c[2]};--b2:${v.c[4]};--b3:${v.c[5]};--a:${v.acc}"><span class="tb-win"><i class="tb-side"></i><i class="tb-l1"></i><i class="tb-l2"></i><i class="tb-card"></i><i class="tb-card c2"></i><i class="tb-btn"></i></span><b>${v.name}</b></button>`).join('')}
+          ${(() => { const c = customBase(t.baseColor || '#1a1b2e').c; return `<label class="th-base th-own ${t.base === 'custom' ? 'on' : ''}" title="Свой цвет фона" style="--b0:${c[0]};--b1:${c[2]};--b2:${c[4]};--b3:${c[5]};--a:${t.accent}"><span class="tb-win"><i class="tb-side"></i><i class="tb-l1"></i><i class="tb-l2"></i><i class="tb-card"></i><i class="tb-card c2"></i><i class="tb-btn"></i><i class="tb-pick"><i class="ic ic-brush"></i></i></span><b>Свой цвет</b><input type="color" id="thBase" value="${t.baseColor || '#1a1b2e'}"></label>`; })()}</div>
+        <div class="th-opts"><label class="chk"><input type="checkbox" id="thAuto" ${t.autoAccent ? 'checked' : ''}> Брать цвет акцента из темы</label><label class="chk"><input type="checkbox" id="thAmb" ${t.ambient ? 'checked' : ''}> Мягкое цветное свечение фона</label></div>
       </section>
       <section class="card th-card"><b>Цвет акцента</b>
         <div class="th-acc">${ACCENTS.map(a => `<button data-acc="${a}" class="${t.accent === a ? 'on' : ''}" style="--c:${a}"></button>`).join('')}<label class="th-custom" title="Свой цвет" style="--c:${t.accent}"><input type="color" id="thColor" value="${t.accent}"><i class="ic ic-brush"></i></label></div>
@@ -2746,19 +2758,27 @@ function renderThemePage() {
           <button data-bg="video"><i class="ic ic-play"></i><span>Своё видео (живые обои)</span></button>
         </div>
         <div class="th-row"><span class="th-lbl">Затемнение</span><input type="range" id="thDim" min="0" max="80" step="5" value="${t.dim}"><span class="th-val" id="thDimV"></span></div>
-        <label class="chk"><input type="checkbox" id="thSnow" ${t.snow ? 'checked' : ''}> Падающий снег на главной</label>
+        <div class="th-row"><span class="th-lbl">Эффект</span>${seg('fx', EFFECTS)}</div>
+        <div class="th-row"><span class="th-lbl">Сколько</span><input type="range" id="thFxN" min="0.3" max="2" step="0.1" value="${t.fxAmount}"><span class="th-val" id="thFxV"></span></div>
       </section>
     </div>`;
-  const vals = () => { $('#thRadiusV').textContent = Math.round(theme().radius * 100) + '%'; $('#thZoomV').textContent = Math.round(theme().zoom * 100) + '%'; $('#thDimV').textContent = theme().dim + '%'; };
+  const vals = () => { $('#thRadiusV').textContent = Math.round(theme().radius * 100) + '%'; $('#thZoomV').textContent = Math.round(theme().zoom * 100) + '%'; $('#thDimV').textContent = theme().dim + '%'; $('#thFxV').textContent = Math.round(theme().fxAmount * 100) + '%'; };
   vals();
   box.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.base) { saveTheme({ base: b.dataset.base }); $$('.th-base', box).forEach(x => x.classList.toggle('on', x === b)); }
-    if (b.dataset.preset) { const { name, ...p } = PRESETS[+b.dataset.preset]; await saveTheme({ snow: false, ...p }); renderThemePage(); toast(`Стиль «${name}»`); return; }
-    if (b.dataset.acc) { saveTheme({ accent: b.dataset.acc }); $$('[data-acc]', box).forEach(x => x.classList.toggle('on', x === b)); }
+    if (b.dataset.base) {
+      const th = THEMES[b.dataset.base], cur = theme();
+      const patch = { base: b.dataset.base };
+      if (cur.autoAccent && th.acc) patch.accent = th.acc;
+      // эффект темы, если игрок не выбирал свой
+      if (!cur.fxManual) patch.fx = th.fx || 'none';
+      saveTheme(patch); renderThemePage(); return;
+    }
+    if (b.dataset.preset) { const { name, ...p } = PRESETS[+b.dataset.preset]; await saveTheme({ fx: 'none', fxManual: false, autoAccent: false, ...p }); renderThemePage(); toast(`Стиль «${name}»`); return; }
+    if (b.dataset.acc) { saveTheme({ accent: b.dataset.acc, autoAccent: false }); const a = $('#thAuto'); if (a) a.checked = false; $$('[data-acc]', box).forEach(x => x.classList.toggle('on', x === b)); }
     if (b.dataset.font) { saveTheme({ font: b.dataset.font }); $$('[data-font]', box).forEach(x => x.classList.toggle('on', x === b)); }
     const segEl = b.closest('.seg[data-key]');
-    if (segEl && b.dataset.v) { saveTheme({ [segEl.dataset.key]: b.dataset.v }); $$('button', segEl).forEach(x => x.classList.toggle('on', x === b)); }
+    if (segEl && b.dataset.v) { saveTheme({ [segEl.dataset.key]: b.dataset.v, ...(segEl.dataset.key === 'fx' ? { fxManual: true } : {}) }); $$('button', segEl).forEach(x => x.classList.toggle('on', x === b)); }
     if (b.dataset.bg) {
       try {
         if (b.dataset.bg === 'default') await api.call('wall:reset');
@@ -2768,7 +2788,10 @@ function renderThemePage() {
     }
     if (b.id === 'thReset') { await api.call('wall:reset').catch(() => {}); $('#stageBg').dataset.src = ''; S.settings.theme = { ...THEME_DEFAULT }; await api.call('settings:set', { theme: S.settings.theme }); applyTheme(); renderThemePage(); }
   };
-  $('#thColor').oninput = e => { $$('[data-acc]', box).forEach(x => x.classList.remove('on')); e.target.parentElement.style.setProperty('--c', e.target.value); saveTheme({ accent: e.target.value }); };
+  $('#thColor').oninput = e => { $$('[data-acc]', box).forEach(x => x.classList.remove('on')); e.target.parentElement.style.setProperty('--c', e.target.value); saveTheme({ accent: e.target.value, autoAccent: false }); $('#thAuto').checked = false; };
+  $('#thAuto').onchange = e => { const th = THEMES[theme().base]; saveTheme({ autoAccent: e.target.checked, ...(e.target.checked && th?.acc ? { accent: th.acc } : {}) }); if (e.target.checked) renderThemePage(); };
+  $('#thAmb').onchange = e => saveTheme({ ambient: e.target.checked });
+  $('#thFxN').oninput = e => { saveTheme({ fxAmount: +e.target.value }); vals(); };
   $('#thGlow').onchange = e => saveTheme({ glow: e.target.checked });
   $('#thBase').oninput = e => {
     const own = e.target.closest('.th-own'), c = customBase(e.target.value).c;
@@ -2776,38 +2799,80 @@ function renderThemePage() {
     $$('.th-base', box).forEach(x => x.classList.toggle('on', x === own));
     saveTheme({ base: 'custom', baseColor: e.target.value });
   };
-  $('#thSnow').onchange = e => saveTheme({ snow: e.target.checked });
   $('#thRadius').oninput = e => { saveTheme({ radius: +e.target.value }); vals(); };
   $('#thZoom').onchange = e => { saveTheme({ zoom: +e.target.value }); vals(); };
   $('#thZoom').oninput = () => { $('#thZoomV').textContent = Math.round(+$('#thZoom').value * 100) + '%'; };
   $('#thDim').oninput = e => { saveTheme({ dim: +e.target.value }); vals(); };
 }
 
-// снег на главной: лёгкий canvas, рисуется только когда главная на экране
-const SNOW = { on: false, raf: 0, flakes: [] };
-function setSnow(on) {
-  SNOW.on = on;
+// Эффекты на главной: лёгкий canvas, рисуется только когда главная на экране и окно активно
+const SNOW = { on: false, raf: 0, flakes: [], kind: 'none' };
+function setSnow(on) { setFx(on ? 'snow' : 'none'); }
+function setFx(kind = 'none', amount = 1) {
+  SNOW.on = kind !== 'none'; SNOW.kind = kind;
   let cv = $('#snow');
-  if (!on) { if (cv) cv.remove(); cancelAnimationFrame(SNOW.raf); return; }
+  if (!SNOW.on) { if (cv) cv.remove(); cancelAnimationFrame(SNOW.raf); return; }
   if (!cv) { cv = document.createElement('canvas'); cv.id = 'snow'; $('#stage')?.appendChild(cv); }
   if (!cv.isConnected) return;
   const g = cv.getContext('2d');
   const size = () => { cv.width = cv.clientWidth; cv.height = cv.clientHeight; };
-  size(); new ResizeObserver(size).observe(cv);
-  SNOW.flakes = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), r: 0.6 + Math.random() * 2.2, s: 0.15 + Math.random() * 0.5, w: Math.random() * 6.28 }));
-  let last = performance.now();
+  size(); if (!cv._ro) { cv._ro = new ResizeObserver(() => { cv.width = cv.clientWidth; cv.height = cv.clientHeight; }); cv._ro.observe(cv); }
+  const base = { snow: 90, embers: 80, stars: 140, petals: 45, leaves: 40, rain: 140 }[kind] || 60;
+  const n = Math.round(base * amount);
+  const acc = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2ea84a';
+  const R = Math.random;
+  const mk = (fresh) => {
+    const f = { x: R(), y: fresh ? R() : -0.03, r: 0.6 + R() * 2.2, s: 0.15 + R() * 0.5, w: R() * 6.28, a: R() * 6.28, sp: (R() - 0.5) * 0.06, life: R() };
+    if (kind === 'embers') { f.y = fresh ? R() : 1.03; f.s = 0.3 + R() * 0.7; f.r = 1.2 + R() * 2; f.c = R() < 0.5 ? acc : ['#ffb347', '#ff7a3d', '#ffd27a'][(R() * 3) | 0]; }
+    if (kind === 'stars') { f.y = R(); f.r = 0.6 + R() * 1.6; f.s = 0; f.tw = 0.5 + R() * 2; f.c = R() < 0.25 ? acc : '#ffffff'; }
+    if (kind === 'petals') { f.r = 3 + R() * 3; f.s = 0.25 + R() * 0.35; f.c = ['#f9a8d4', '#fbcfe8', '#f472b6', '#fda4af'][(R() * 4) | 0]; }
+    if (kind === 'leaves') { f.r = 3.5 + R() * 3; f.s = 0.25 + R() * 0.35; f.c = ['#4ade80', '#a3e635', '#facc15', '#fb923c'][(R() * 4) | 0]; }
+    if (kind === 'rain') { f.r = 8 + R() * 12; f.s = 2.2 + R() * 1.8; f.c = 'rgba(180, 210, 255, .55)'; }
+    return f;
+  };
+  SNOW.flakes = Array.from({ length: n }, () => mk(true));
+  let last = performance.now(), t = 0;
   const tick = now => {
     SNOW.raf = requestAnimationFrame(tick);
-    if (NAV.page !== 'home' || document.body.classList.contains('idle')) { last = now; return; }
-    const dt = Math.min(50, now - last) / 16.7; last = now;
-    g.clearRect(0, 0, cv.width, cv.height);
-    g.fillStyle = 'rgba(255,255,255,.85)';
+    if (NAV.page !== 'home' || document.body.classList.contains('idle') || document.body.classList.contains('still')) { last = now; return; }
+    const dt = Math.min(50, now - last) / 16.7; last = now; t += dt;
+    const W = cv.width, H = cv.height;
+    g.clearRect(0, 0, W, H);
     for (const f of SNOW.flakes) {
-      f.y += f.s * dt / cv.height * 2.2; f.w += 0.02 * dt; f.x += Math.sin(f.w) * 0.0004 * dt;
-      if (f.y > 1.02) { f.y = -0.02; f.x = Math.random(); }
-      g.globalAlpha = 0.35 + f.r / 4;
-      g.beginPath(); g.arc(f.x * cv.width, f.y * cv.height, f.r, 0, 6.283); g.fill();
+      if (kind === 'stars') {
+        g.globalAlpha = 0.25 + 0.6 * (0.5 + 0.5 * Math.sin(t * 0.03 * f.tw + f.a));
+        g.fillStyle = f.c; g.beginPath(); g.arc(f.x * W, f.y * H, f.r, 0, 6.283); g.fill();
+        continue;
+      }
+      if (kind === 'embers') {
+        f.y -= f.s * dt / H * 2.2; f.w += 0.03 * dt; f.x += Math.sin(f.w) * 0.0006 * dt; f.life += 0.004 * dt;
+        if (f.y < -0.03) Object.assign(f, mk(false));
+        g.globalAlpha = Math.max(0, 0.9 - f.y * 0.2) * (0.5 + 0.5 * Math.sin(f.life * 9));
+        g.fillStyle = f.c; g.shadowColor = f.c; g.shadowBlur = 6;
+        g.beginPath(); g.arc(f.x * W, f.y * H, f.r, 0, 6.283); g.fill(); g.shadowBlur = 0;
+        continue;
+      }
+      if (kind === 'rain') {
+        f.y += f.s * dt / H * 6; f.x -= 0.0006 * dt;
+        if (f.y > 1.05) { f.y = -0.05; f.x = R() * 1.1; }
+        g.globalAlpha = 0.5; g.strokeStyle = f.c; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(f.x * W, f.y * H); g.lineTo(f.x * W - f.r * 0.25, f.y * H + f.r); g.stroke();
+        continue;
+      }
+      f.y += f.s * dt / H * 2.2; f.w += 0.02 * dt; f.x += Math.sin(f.w) * (kind === 'snow' ? 0.0004 : 0.0012) * dt;
+      if (f.y > 1.03) Object.assign(f, mk(false), { y: -0.03 });
+      if (kind === 'snow') {
+        g.globalAlpha = 0.35 + f.r / 4; g.fillStyle = '#fff';
+        g.beginPath(); g.arc(f.x * W, f.y * H, f.r, 0, 6.283); g.fill();
+      } else {
+        // лепесток или лист: вытянутый эллипс, который крутится
+        f.a += f.sp * dt;
+        g.globalAlpha = 0.85; g.fillStyle = f.c;
+        g.save(); g.translate(f.x * W, f.y * H); g.rotate(f.a); g.scale(1, 0.35 + 0.65 * Math.abs(Math.sin(f.a * 1.7)));
+        g.beginPath(); g.ellipse(0, 0, f.r, f.r * (kind === 'leaves' ? 0.45 : 0.62), 0, 0, 6.283); g.fill(); g.restore();
+      }
     }
+    g.globalAlpha = 1;
   };
   cancelAnimationFrame(SNOW.raf); SNOW.raf = requestAnimationFrame(tick);
 }

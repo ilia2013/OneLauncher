@@ -2031,7 +2031,7 @@ document.addEventListener('keydown', e => {
   // заранее подгружаем популярные модпаки, чтобы страница открывалась сразу
   setTimeout(() => { api.call('mr:search', { type: 'modpack', sort: 'follows', limit: 12, loaders: PACK_LOADERS }).catch(() => {}); api.call('mr:search', { type: 'modpack', query: '', sort: TOP.sort, offset: 0, limit: 24, gameVersion: undefined, loaders: PACK_LOADERS }).catch(() => {}); }, 2500);
   initHome();
-  refreshHead();
+  api.call('skin:steve').then(u => { STEVE = u; }).catch(() => {}).finally(() => refreshHead());
   api.call('friends:get').then(onFriends).catch(() => {});
   setTimeout(checkClipboard, 1200);
   if (S.settings.username === 'Player') setTimeout(() => $('#qbNick').focus(), 200);
@@ -2055,7 +2055,9 @@ window.addEventListener('resize', moveSbInd);
 // ---------- Скины ----------
 const SKIN = { viewer: null, data: null, anim: 'idle', rotate: true };
 // своя фигурка по умолчанию: рисуем скин кодом (с тенями и шумом, чтобы не было плоско)
+let STEVE = '';
 function defaultSkin() {
+  if (STEVE) return STEVE;
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d');
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

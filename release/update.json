@@ -1,9 +1,9 @@
 {
-  "version": "3.2.1",
+  "version": "3.2.2",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "b759bf29aa71329f7a8492e57094cd0c0747cd9c070ca1af7374ac3a7b1a3725",
+  "sha256": "69f7b8c0a09c59aff90ddd70c667aee62201ca5134adf4c9ad44fc6f971bf180",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Полоска вкладок ровно по слову, аватар — лицо твоего скина, убрана сортировка по релевантности"
+  "notes": "Стандартный скин теперь Стив"
 }

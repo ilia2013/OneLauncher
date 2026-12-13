@@ -520,6 +520,13 @@ h('skin:nick', async nick => {
 h('skin:meta', meta => extras.skinSetMeta({ model: meta.model === 'slim' ? 'slim' : meta.model === 'classic' ? 'classic' : undefined, inGame: typeof meta.inGame === 'boolean' ? meta.inGame : undefined }));
 h('skin:clear', () => extras.skinClear());
 h('skin:history', () => extras.skinHistory());
+// стандартный Стив: берём текстуру с серверов Mojang, как официальный лаунчер, и храним у себя
+const STEVE_URL = 'https://textures.minecraft.net/texture/31f477eb1a7beee631c2ca64d06f8f68fa93a3386d04452ab27f43acdf1b60cb';
+h('skin:steve', async () => {
+  const f = path.join(ROOT, 'cache', 'steve.png');
+  if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); await require('./net').download(STEVE_URL, f); }
+  return 'data:image/png;base64,' + fs.readFileSync(f).toString('base64');
+});
 h('skin:use', id => extras.skinUse(String(id)));
 h('skin:forget', id => extras.skinForget(String(id)));
 // редакторы и каталоги скинов из интернета: открываем в окне лаунчера, а скачанный PNG сразу становится скином

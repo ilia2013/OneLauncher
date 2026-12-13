@@ -1,6 +1,6 @@
 {
   "name": "onelauncher",
-  "version": "3.2.1",
+  "version": "3.2.2",
   "description": "Лаунчер Minecraft",
   "main": "src/main/boot.js",
   "scripts": {

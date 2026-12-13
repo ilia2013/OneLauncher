@@ -191,7 +191,10 @@ async function loadNews() {
 // фон главной: обои Deep Freeze или своя картинка игрока; одна картинка, медленное движение только на видеокарте
 async function renderStage() {
   const bg = $('#stageBg');
-  const w = (await api.call('wall:get').catch(() => null)) || { url: 'wall-deepfreeze.jpg', video: false };
+  const t = theme(), tw = THEMES[t.base]?.wall;
+  const own = await api.call('wall:get').catch(() => null);
+  // у темы из обоев своя картинка, пока игрок сам не выбрал другую
+  const w = (tw && t.themeWall !== false) ? { url: `walls/${tw}.jpg`, video: false } : own || { url: 'wall-deepfreeze.jpg', video: false };
   if (bg.dataset.src !== w.url) {
     bg.dataset.src = w.url;
     const show = el2 => { const old = $$('.stage-img', bg); bg.appendChild(el2); requestAnimationFrame(() => el2.classList.add('on')); setTimeout(() => old.forEach(o => o.remove()), 1200); };
@@ -215,10 +218,11 @@ async function renderStage() {
   }
 }
 $('#stageWall').onclick = () => popMenu($('#stageWall'), [
-  { icon: 'image', label: 'Своя картинка…', run: async () => { try { const w = await api.call('wall:pick'); if (w) renderStage(); } catch (e) { toast(e.message, true); } } },
-  { icon: 'refresh', label: 'Обои Deep Freeze', run: async () => { await api.call('wall:reset'); renderStage(); } },
+  { icon: 'image', label: 'Своя картинка…', run: async () => { try { const w = await api.call('wall:pick'); if (w) { await saveTheme({ themeWall: false }); renderStage(); } } catch (e) { toast(e.message, true); } } },
+  ...(THEMES[theme().base]?.wall ? [{ icon: 'brush', label: 'Обои темы', run: async () => { await saveTheme({ themeWall: true }); renderStage(); } }] : []),
+  { icon: 'refresh', label: 'Обои Deep Freeze', run: async () => { await api.call('wall:reset'); await saveTheme({ themeWall: false }); renderStage(); } },
+  { icon: 'brush', label: 'Темы по обоям…', run: () => go('theme') },
 ]);
-
 function newsDate(d) { try { return new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }); } catch { return d; } }
 
 // вкладки главной
@@ -2650,6 +2654,21 @@ const THEMES = {
   light: { name: 'Светлая', acc: '#2563eb', fx: 'none', light: true, c: ['#eef0f3', '#e4e7ec', '#ffffff', '#f3f4f6', '#e8eaee', '#dcdfe5'] },
   paper: { name: 'Бумага', acc: '#b45309', fx: 'petals', light: true, c: ['#f3efe7', '#e9e3d7', '#fffdf8', '#f6f2ea', '#ece6da', '#e0d8c9'] },
 };
+// Темы по официальным обоям Minecraft: картинка на главной и цвета лаунчера под неё
+const WALL_THEMES = {
+  w_trails: { name: 'Тропы и истории', wall: 'trails', acc: '#f472b6', fx: 'petals', c: ['#140e15', '#1a121b', '#211722', '#2a1d2b', '#352537', '#412e44'] },
+  w_bees: { name: 'Пчёлы', wall: 'bees', acc: '#facc15', fx: 'petals', c: ['#11120a', '#16170d', '#1c1d11', '#232516', '#2c2e1c', '#363923'] },
+  w_caves: { name: 'Пещеры и скалы', wall: 'caves', acc: '#a855f7', fx: 'stars', c: ['#0c0b14', '#100f1a', '#151321', '#1b1929', '#231f34', '#2c2740'] },
+  w_nether: { name: 'Незер', wall: 'nether', acc: '#f97316', fx: 'embers', c: ['#150909', '#1b0c0c', '#221010', '#2b1515', '#361b1b', '#422222'] },
+  w_spring: { name: 'Весна', wall: 'spring', acc: '#f59e0b', fx: 'leaves', c: ['#10120c', '#151810', '#1b1f15', '#22271a', '#2b3121', '#353c29'] },
+  w_garden: { name: 'Бледный сад', wall: 'garden', acc: '#f97316', fx: 'snow', c: ['#0f1011', '#141516', '#191b1c', '#202223', '#292b2d', '#333638'] },
+  w_tiny: { name: 'Малыши', wall: 'tiny', acc: '#fbbf24', fx: 'petals', c: ['#12100f', '#181514', '#1f1b19', '#27221f', '#312a27', '#3c3430'] },
+  w_trials: { name: 'Испытания', wall: 'trials', acc: '#ea7a3c', fx: 'none', c: ['#0c1213', '#101819', '#141e20', '#1a2628', '#213032', '#293b3e'] },
+  w_wild: { name: 'Дикие земли', wall: 'wild', acc: '#f59e0b', fx: 'leaves', c: ['#140d09', '#1a110c', '#211610', '#2a1c14', '#35241a', '#412d21'] },
+  w_axolotl: { name: 'Аксолотль', wall: 'axolotl', light: true, acc: '#db2777', fx: 'none', c: ['#efe7f6', '#e4d9f1', '#fcf9ff', '#f4eefb', '#e9dff5', '#dbcdec'] },
+  w_babybee: { name: 'Пчёлка', wall: 'babybee', light: true, acc: '#ca8a04', fx: 'none', c: ['#f1f4e2', '#e6ecd0', '#fdfef5', '#f5f8e7', '#eaf0d5', '#dce4c0'] },
+};
+Object.assign(THEMES, WALL_THEMES);
 // Готовые стили: тема, акцент, шрифт и форма сразу
 const PRESETS = [
   { name: 'Классика', base: 'graphite', accent: '#2ea84a', font: 'inter', radius: 1, glow: true },
@@ -2689,6 +2708,7 @@ function applyTheme(t = theme()) {
   const base = t.base === 'custom' ? customBase(t.baseColor || '#1a1b2e') : THEMES[t.base] || THEMES.graphite;
   ['--bg', '--side', '--s1', '--s2', '--s3', '--s4'].forEach((v, k) => r.setProperty(v, base.c[k]));
   document.body.classList.toggle('light', !!base.light);
+  document.body.classList.toggle('wall-light', !!(base.wall && base.light && t.themeWall !== false));
   ['--text', '--text-2', '--muted', '--dim', '--line', '--line-2'].forEach((v, k) => base.light ? r.setProperty(v, ['#16181d', '#3b3f48', '#646a76', '#8a909b', 'rgba(0, 0, 0, .08)', 'rgba(0, 0, 0, .13)'][k]) : r.removeProperty(v));
   const [R, G, B] = hexRgb(t.accent);
   r.setProperty('--accent', t.accent); r.setProperty('--accent-h', mix(t.accent, 0.14));
@@ -2729,8 +2749,11 @@ function renderThemePage() {
       <section class="card th-card th-wide"><b>Готовые стили</b><span class="hint-text">Один клик: фон, цвет, шрифт и форма вместе.</span>
         <div class="th-presets">${PRESETS.map((p, n) => { const b = THEMES[p.base]; return `<button class="th-preset" data-preset="${n}" style="--b0:${b.c[0]};--b1:${b.c[2]};--b2:${b.c[4]};--a:${p.accent};--pr:${Math.round(10 * p.radius)}px;font-family:${FONTS[p.font][1].replace(/"/g, '&quot;')}"><span class="tp-win"><i class="tp-side"></i><i class="tp-card"></i><i class="tp-btn"></i></span><b style="color:${b.light ? '#16181d' : '#f1f2f4'}">${p.name}</b></button>`; }).join('')}</div>
       </section>
+      <section class="card th-card th-wide"><b>Темы по обоям Minecraft</b><span class="hint-text">Картинка на главной и цвета лаунчера подобраны под неё.</span>
+        <div class="th-walls">${Object.entries(WALL_THEMES).map(([k, v]) => `<button class="th-wall ${t.base === k ? 'on' : ''}" data-base="${k}" style="--a:${v.acc};--b0:${v.c[0]}"><img src="walls/${v.wall}-t.jpg" alt="" decoding="async"><span class="tw-bar"><i></i><b>${v.name}</b></span></button>`).join('')}</div>
+      </section>
       <section class="card th-card th-wide"><b>Тема</b>
-        <div class="th-bases">${Object.entries(THEMES).map(([k, v]) => `<button class="th-base ${t.base === k ? 'on' : ''} ${v.light ? 'is-light' : ''}" data-base="${k}" style="--b0:${v.c[0]};--b1:${v.c[2]};--b2:${v.c[4]};--b3:${v.c[5]};--a:${v.acc}"><span class="tb-win"><i class="tb-side"></i><i class="tb-l1"></i><i class="tb-l2"></i><i class="tb-card"></i><i class="tb-card c2"></i><i class="tb-btn"></i></span><b>${v.name}</b></button>`).join('')}
+        <div class="th-bases">${Object.entries(THEMES).filter(([k]) => !WALL_THEMES[k]).map(([k, v]) => `<button class="th-base ${t.base === k ? 'on' : ''} ${v.light ? 'is-light' : ''}" data-base="${k}" style="--b0:${v.c[0]};--b1:${v.c[2]};--b2:${v.c[4]};--b3:${v.c[5]};--a:${v.acc}"><span class="tb-win"><i class="tb-side"></i><i class="tb-l1"></i><i class="tb-l2"></i><i class="tb-card"></i><i class="tb-card c2"></i><i class="tb-btn"></i></span><b>${v.name}</b></button>`).join('')}
           ${(() => { const c = customBase(t.baseColor || '#1a1b2e').c; return `<label class="th-base th-own ${t.base === 'custom' ? 'on' : ''}" title="Свой цвет фона" style="--b0:${c[0]};--b1:${c[2]};--b2:${c[4]};--b3:${c[5]};--a:${t.accent}"><span class="tb-win"><i class="tb-side"></i><i class="tb-l1"></i><i class="tb-l2"></i><i class="tb-card"></i><i class="tb-card c2"></i><i class="tb-btn"></i><i class="tb-pick"><i class="ic ic-brush"></i></i></span><b>Свой цвет</b><input type="color" id="thBase" value="${t.baseColor || '#1a1b2e'}"></label>`; })()}</div>
         <div class="th-opts"><label class="chk"><input type="checkbox" id="thAuto" ${t.autoAccent ? 'checked' : ''}> Брать цвет акцента из темы</label><label class="chk"><input type="checkbox" id="thAmb" ${t.ambient ? 'checked' : ''}> Мягкое цветное свечение фона</label></div>
       </section>
@@ -2769,10 +2792,11 @@ function renderThemePage() {
     if (b.dataset.base) {
       const th = THEMES[b.dataset.base], cur = theme();
       const patch = { base: b.dataset.base };
+      if (th.wall) { patch.themeWall = true; patch.dim = Math.min(cur.dim, 25); }
       if (cur.autoAccent && th.acc) patch.accent = th.acc;
       // эффект темы, если игрок не выбирал свой
       if (!cur.fxManual) patch.fx = th.fx || 'none';
-      saveTheme(patch); renderThemePage(); return;
+      saveTheme(patch); $('#stageBg').dataset.src = ''; renderThemePage(); return;
     }
     if (b.dataset.preset) { const { name, ...p } = PRESETS[+b.dataset.preset]; await saveTheme({ fx: 'none', fxManual: false, autoAccent: false, ...p }); renderThemePage(); toast(`Стиль «${name}»`); return; }
     if (b.dataset.acc) { saveTheme({ accent: b.dataset.acc, autoAccent: false }); const a = $('#thAuto'); if (a) a.checked = false; $$('[data-acc]', box).forEach(x => x.classList.toggle('on', x === b)); }
@@ -2781,8 +2805,9 @@ function renderThemePage() {
     if (segEl && b.dataset.v) { saveTheme({ [segEl.dataset.key]: b.dataset.v, ...(segEl.dataset.key === 'fx' ? { fxManual: true } : {}) }); $$('button', segEl).forEach(x => x.classList.toggle('on', x === b)); }
     if (b.dataset.bg) {
       try {
-        if (b.dataset.bg === 'default') await api.call('wall:reset');
+        if (b.dataset.bg === 'default') { await api.call('wall:reset'); saveTheme({ themeWall: false }); }
         else if (!await api.call('wall:pick', b.dataset.bg)) return;
+        saveTheme({ themeWall: false });
         $('#stageBg').dataset.src = ''; toast('Фон главной обновлён');
       } catch (er) { toast(er.message, true); }
     }

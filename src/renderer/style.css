@@ -1508,3 +1508,21 @@ body.ambient .card { background-image: linear-gradient(180deg, rgba(var(--accent
 .tb-pick .ic { width: 18px; height: 18px; color: #fff; }
 .th-opts { display: flex; gap: 22px; flex-wrap: wrap; }
 .th-row .seg { flex-wrap: wrap; }
+/* темы по обоям: превью — сама картинка */
+.th-walls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.th-wall { position: relative; padding: 0; border-radius: var(--r); border: 2px solid var(--line); overflow: hidden; background: var(--b0); cursor: pointer; aspect-ratio: 16 / 9; transition: border-color .2s, transform .25s var(--spring), box-shadow .2s; }
+.th-wall img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .5s var(--ease); }
+.th-wall:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--a) 60%, transparent); }
+.th-wall:hover img { transform: scale(1.05); }
+.th-wall.on { border-color: var(--a); box-shadow: 0 0 0 3px color-mix(in srgb, var(--a) 28%, transparent); }
+.tw-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 18px 10px 8px; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .78)); }
+.tw-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--a); box-shadow: 0 0 8px var(--a); flex: none; }
+.tw-bar b { color: #fff; font-size: 12.5px; font-weight: 650; text-align: left; }
+@media (max-width: 1200px) { .th-walls { grid-template-columns: repeat(3, 1fr); } }
+/* светлые обои: заголовок на главной тёмный, чтобы читался */
+body.wall-light .stage-title { --text: #1d1a24; --muted: #4a4556; color: #1d1a24; }
+body.wall-light .stage-title h1 { text-shadow: 0 2px 22px rgba(255, 255, 255, .85); }
+body.wall-light .stage-shade { background: linear-gradient(180deg, transparent 60%, color-mix(in srgb, var(--bg) 85%, transparent) 88%, var(--bg) 100%); }
+/* текст на кнопке «Играть» контрастный к цвету акцента (жёлтый — тёмный текст) */
+.bigplay { color: var(--accent-ink); }
+.bigplay.running { color: #fff; }

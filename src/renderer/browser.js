@@ -170,7 +170,7 @@
     const root = document.createElement('div');
     root.className = 'page';
     const sorts = opts.provider === 'modrinth'
-      ? [['relevance', 'По релевантности'], ['downloads', 'По скачиваниям'], ['follows', 'По подпискам'], ['newest', 'Новые'], ['updated', 'Недавно обновлённые']]
+      ? [['downloads', 'По скачиваниям'], ['follows', 'По подпискам'], ['newest', 'Новые'], ['updated', 'Недавно обновлённые']]
       : [[2, 'По популярности'], [6, 'По скачиваниям'], [3, 'Недавно обновлённые'], [4, 'По названию']];
     root.innerHTML = `
       ${opts.title ? `<div class="page-title">${esc(opts.title)}${opts.logo ? `<img class="src-logo" src="${opts.logo}">` : ''}</div>` : ''}

@@ -43,7 +43,7 @@ function confirmBox(text, okText = 'Удалить') {
 function renderAccount() {
   const n = S.settings.username || 'Player';
   $('#accName').textContent = n;
-  $('#accHead').src = monogram(n, false);
+  $('#accHead').src = HEAD.url || monogram(n, false);
   const qn = $('#qbNick');
   if (qn && document.activeElement !== qn) qn.value = n === 'Player' ? '' : n;
   updateQbHead();
@@ -53,7 +53,24 @@ function renderAccount() {
 const QB = (() => { try { return JSON.parse(localStorage.qb || '{}'); } catch { return {}; } })();
 const saveQB = () => { localStorage.qb = JSON.stringify(QB); };
 const HOME = { tab: 'play', target: localStorage.homeTarget || '', news: null, slide: 0, timer: null, busy: false };
-function updateQbHead() { const n = ($('#qbNick')?.value || '').trim() || '?'; if ($('#accHead2')) $('#accHead2').src = monogram(n, false); }
+function updateQbHead() { if ($('#accHead2')) $('#accHead2').src = HEAD.url || monogram('?', false); }
+// аватар = лицо твоего скина (или стандартного), а не цветной кружок, который менялся от каждой буквы
+const HEAD = { url: '' };
+function refreshHead() {
+  return api.call('skin:get').catch(() => null).then(sk => new Promise(res => {
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+      g.drawImage(im, 8, 8, 8, 8, 0, 0, 64, 64);
+      g.drawImage(im, 40, 8, 8, 8, 0, 0, 64, 64);
+      HEAD.url = c.toDataURL();
+      renderAccount(); res();
+    };
+    im.onerror = () => res();
+    im.src = sk?.dataUrl || defaultSkin();
+  }));
+}
 const homeInst = () => S.instances.find(x => x.id === HOME.target) || null;
 const quickInst = () => S.instances.find(i => i.quick && i.mcVersion === QB.version && i.loader === (QB.loader || 'vanilla'));
 function setHomeTarget(t) { HOME.target = t; localStorage.homeTarget = t; renderPlaybar(); renderStageTitle(); }
@@ -196,7 +213,7 @@ function newsDate(d) { try { return new Date(d).toLocaleDateString('ru-RU', { da
 // вкладки главной
 function moveInk() {
   const on = $('#homeTabs button.on'), ink = $('#htInk');
-  if (on && ink) ink.style.transform = `translateX(${on.offsetLeft - 8}px) scaleX(${on.offsetWidth + 16})`;
+  if (on && ink) { ink.style.width = on.offsetWidth + 'px'; ink.style.transform = `translateX(${on.offsetLeft}px)`; }
 }
 async function showHomeTab(t) {
   HOME.tab = t;
@@ -2014,6 +2031,7 @@ document.addEventListener('keydown', e => {
   // заранее подгружаем популярные модпаки, чтобы страница открывалась сразу
   setTimeout(() => { api.call('mr:search', { type: 'modpack', sort: 'follows', limit: 12, loaders: PACK_LOADERS }).catch(() => {}); api.call('mr:search', { type: 'modpack', query: '', sort: TOP.sort, offset: 0, limit: 24, gameVersion: undefined, loaders: PACK_LOADERS }).catch(() => {}); }, 2500);
   initHome();
+  refreshHead();
   api.call('friends:get').then(onFriends).catch(() => {});
   setTimeout(checkClipboard, 1200);
   if (S.settings.username === 'Player') setTimeout(() => $('#qbNick').focus(), 200);
@@ -2136,7 +2154,7 @@ async function renderSkins() {
     <div class="hint-text sk-note">Скин работает в любой сборке, даже в ванильной, без модов: лаунчер сам подставляет его при запуске. Пока его видишь только ты: у друзей с офлайн-ником игра твой скин не знает.</div>`;
   const side = $('#skinSide');
   $$('.sk-hi img', side).forEach(async img => { img.src = await skinFront(img.dataset.src); });
-  const apply = r => { SKIN.data = r; renderSkins(); };
+  const apply = r => { SKIN.data = r; renderSkins(); refreshHead(); };
   $$('[data-web]', side).forEach(b => b.onclick = () => { api.call('skin:web', b.dataset.web); toast('Открыл сайт. Когда скачаешь скин в PNG, он сам появится в лаунчере.'); });
   $('#skPick', side).onclick = async () => { try { apply(await api.call('skin:pick')); } catch (e) { toast(e.message, true); } };
   $('#skNickGo', side).onclick = async () => { const n = $('#skNick', side).value.trim(); const b = $('#skNickGo', side); b.disabled = true; try { apply(await api.call('skin:nick', n)); toast(`Скин ${n} загружен`); } catch (e) { toast(e.message, true); } b.disabled = false; };
@@ -2147,7 +2165,8 @@ async function renderSkins() {
   if (hb) hb.onclick = async e => { const b = e.target.closest('.sk-hi'); if (!b) return; if (e.target.closest('[data-x]')) { await api.call('skin:forget', b.dataset.id); return renderSkins(); } try { apply(await api.call('skin:use', b.dataset.id)); } catch (er) { toast(er.message, true); } };
   const clr = $('#skClear', side); if (clr) clr.onclick = async () => apply(await api.call('skin:clear'));
 }
-api.on('skin:imported', sk => { toast(`Скин «${sk.source || 'из редактора'}» применён`); if (NAV.page === 'skins') renderSkins(); });
+api.on('skin:imported', sk => {
+  refreshHead(); toast(`Скин «${sk.source || 'из редактора'}» применён`); if (NAV.page === 'skins') renderSkins(); });
 api.on('skin:webError', msg => toast(msg, true));
 // перетаскивание PNG на страницу скинов
 document.addEventListener('dragover', e => { if (NAV.page === 'skins') { e.preventDefault(); $('#skinsPage').classList.add('drag'); } });

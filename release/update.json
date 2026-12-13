@@ -1,9 +1,9 @@
 {
-  "version": "3.2.0",
+  "version": "3.2.1",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "8aa1ff3c0aa9cf62d0dbe24f416b7abac646205ac6756b9ab3b40c08fc61effc",
+  "sha256": "b759bf29aa71329f7a8492e57094cd0c0747cd9c070ca1af7374ac3a7b1a3725",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Исправления: установка модпаков, кнопки, версии, скины без мода, общие миры и моды, меньше фризов в игре"
+  "notes": "Полоска вкладок ровно по слову, аватар — лицо твоего скина, убрана сортировка по релевантности"
 }

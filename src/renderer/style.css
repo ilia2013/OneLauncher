@@ -1164,7 +1164,6 @@ kbd { font: 600 10.5px Inter, sans-serif; padding: 2px 6px; border-radius: 5px; 
 .marquee-track, .sb-ind, .ht-ink { will-change: transform; }
 .ic-bg, .hh-bg, .ip-bg, .tc-ban img, .ncard img, .nb-img img { will-change: auto; }
 .icard, .tcard, .nbig, .srv, .st-box, .card { contain: layout paint; }
-.ht-ink { width: 1px !important; transform-origin: 0 0; transition: transform .4s var(--spring); }
 .overlay, .pal-over { animation-duration: .12s; }
 .stage-img { opacity: 0; transform: scale(1.06); transition: opacity 1s ease; will-change: transform, opacity; animation: kenburns 40s ease-in-out infinite alternate; }
 .stage-img.on { opacity: 1; }
@@ -1283,3 +1282,5 @@ select.cs-open { border-color: var(--accent-line); }
 .ic-clip { position: absolute; inset: 0; overflow: hidden; border-radius: 13px 13px 0 0; z-index: -1; }
 .ic-clip .ic-bg { z-index: 0; }
 .ic-ico { z-index: 1; }
+.ht-ink { width: 0; height: 3px; transform-origin: 0 0; border-radius: 3px; transition: transform .4s var(--spring), width .35s var(--ease) !important; }
+#accHead, #accHead2 { image-rendering: pixelated; border-radius: 8px !important; background: var(--s3); }

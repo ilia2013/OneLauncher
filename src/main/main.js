@@ -16,6 +16,9 @@ const doctor = lazy('./doctor');
 const friends = require('./friends');
 const extras = require('./extras');
 const ygg = require('./yggdrasil');
+const srv = require('./server');
+const four = require('./four');
+const discord = require('./discord');
 const lastStart = new Map(); // id -> время последнего запуска, чтобы найти свежий отчёт о краше
 
 // Пути и настройки
@@ -26,7 +29,7 @@ const TMP = path.join(ROOT, 'tmp');
 const SETTINGS_FILE = path.join(ROOT, 'settings.json');
 [ROOT, DATA, INSTANCES, TMP].forEach(d => fs.mkdirSync(d, { recursive: true }));
 
-const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, fullscreen: false, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5', autoFix: false };
+const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, fullscreen: false, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5', autoFix: false, discordId: '', applyProfile: true, clips: false, clipKey: 'F8', clipLen: 60 };
 const readJSON = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } };
 const writeJSON = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
 extras.init(ROOT, readJSON, writeJSON);
@@ -73,6 +76,7 @@ function createInstance({ name, mcVersion, loader = 'vanilla', loaderVersion = n
   if (iconPath) icon = copyIcon(id, iconPath);
   const inst = { id, name: name || `Minecraft ${mcVersion}`, mcVersion, loader, loaderVersion, icon, group, created: Date.now(), playTime: 0, content: {} };
   saveInst(inst);
+  if (getSettings().applyProfile) { try { four.profileApply(id, { force: false }); } catch {} }
   return inst;
 }
 
@@ -202,12 +206,14 @@ async function launch(id, extra = {}) {
   let authorization = Authenticator.getAuth(nick);
   const agentArgs = [];
   const skin = extras.skinGet();
-  if (skin && skin.inGame) {
+  const fSkins = friends.friendSkins();
+  if ((skin && skin.inGame) || fSkins.length) {
     try {
-      ev('status', 'Подключаю скин…');
+      ev('status', 'Подключаю скины…');
       const jar = await ygg.ensureInjector(path.join(ROOT, 'tools'), require('./net'));
       await ygg.start();
-      authorization = ygg.setPlayer(nick, extras.skinPath(), skin.model);
+      for (const f of fSkins) if (f.nick && f.nick.toLowerCase() !== nick.toLowerCase()) ygg.setPlayer(f.nick, f.file, f.model);
+      authorization = ygg.setPlayer(nick, skin && skin.inGame ? extras.skinPath() : null, skin?.model);
       agentArgs.push(`-javaagent:${jar}=${ygg.apiRoot()}`, '-Dauthlibinjector.noShowServerName', '-Dauthlibinjector.disableHttpd');
     } catch (e) { ev('log', `[OneLauncher] Скин не подключился: ${e.message}\n`); }
   }
@@ -255,6 +261,8 @@ async function launch(id, extra = {}) {
   // игре чуть больше приоритета процессора, чем фоновым программам
   try { require('os').setPriority(proc.pid, require('os').constants.priority.PRIORITY_ABOVE_NORMAL); } catch {}
   ev('started', null);
+  discord.setActivity({ details: inst.name, state: `Minecraft ${inst.mcVersion}${inst.loader !== 'vanilla' ? ' · ' + ({ fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' })[inst.loader] : ''}`, start: started });
+  clipsOn(true);
   const packInfo = { n: inst.name, v: inst.mcVersion, l: inst.loader };
   friends.publish({ st: 'playing', pack: packInfo, addr: null, code: null });
   send('perf:game', true);
@@ -270,6 +278,7 @@ async function launch(id, extra = {}) {
     if (code) { try { info = analyzeCrash(gameDir(id), started); } catch {} }
     ev('closed', { code, reason: EXIT_CODES[code] || null, crash: info });
     send('perf:game', running.size > 0);
+    if (!running.size) { discord.setActivity(null); clipsOn(false); }
     if (s.closeOnLaunch) win?.restore();
   });
 }
@@ -333,9 +342,17 @@ const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => {
   try { return { ok: true, data: await fn(...a) }; }
   catch (err) { return { ok: false, error: err.message || String(err) }; }
 });
+// обработчик, после которого друзья получают обновлённый скин
+const hs = (ch, fn) => h(ch, async (...a) => { const r = await fn(...a); skinChanged(); return r; });
 
 h('settings:get', () => getSettings());
-h('settings:set', patch => { const s = { ...getSettings(), ...patch }; writeJSON(SETTINGS_FILE, s); if (patch.username) friends.setNick(patch.username.trim()); return s; });
+h('settings:set', patch => {
+  const s = { ...getSettings(), ...patch }; writeJSON(SETTINGS_FILE, s);
+  if (patch.username) friends.setNick(patch.username.trim());
+  if ('discordId' in patch) discord.configure(s.discordId);
+  if ('clips' in patch || 'clipKey' in patch) clipsOn(running.size > 0);
+  return s;
+});
 
 h('mc:versions', async () => (await mcManifest()).versions.map(v => ({ id: v.id, type: v.type, date: v.releaseTime })));
 h('mc:loaderVersions', (loader, mc) => loaderVersions(loader, mc));
@@ -492,34 +509,40 @@ h('shots:reveal', f => { if (insideInstances(f)) shell.showItemInFolder(f); });
 h('shots:delete', async f => { if (!insideInstances(f)) throw new Error('Нет доступа'); await shell.trashItem(f); return true; });
 
 // ===== Фон главной =====
-const wallFile = () => ['jpg', 'png', 'webp'].map(e => path.join(ROOT, `wallpaper.${e}`)).find(f => fs.existsSync(f));
-h('wall:get', () => { const f = wallFile(); return f ? require('url').pathToFileURL(f).href + '?t=' + fs.statSync(f).mtimeMs : null; });
-h('wall:pick', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Картинка для фона', filters: [{ name: 'Картинки', extensions: ['jpg', 'jpeg', 'png', 'webp'] }], properties: ['openFile'] });
+const WALL_EXT = ['jpg', 'png', 'webp', 'gif', 'mp4', 'webm'];
+const wallFile = () => WALL_EXT.map(e => path.join(ROOT, `wallpaper.${e}`)).find(f => fs.existsSync(f));
+h('wall:get', () => { const f = wallFile(); return f ? { url: require('url').pathToFileURL(f).href + '?t=' + fs.statSync(f).mtimeMs, video: /\.(mp4|webm)$/.test(f) } : null; });
+h('wall:pick', async kind => {
+  const video = kind === 'video';
+  const r = await dialog.showOpenDialog(win, { title: video ? 'Видео для фона' : 'Картинка для фона', filters: [video ? { name: 'Видео', extensions: ['mp4', 'webm'] } : { name: 'Картинки', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   const ext = path.extname(r.filePaths[0]).slice(1).toLowerCase().replace('jpeg', 'jpg');
-  if (fs.statSync(r.filePaths[0]).size > 30e6) throw new Error('Картинка больше 30 МБ');
+  if (!WALL_EXT.includes(ext)) throw new Error('Такой формат не подходит');
+  if (fs.statSync(r.filePaths[0]).size > (video ? 300e6 : 30e6)) throw new Error(video ? 'Видео больше 300 МБ' : 'Картинка больше 30 МБ');
   const old = wallFile(); if (old) fs.rmSync(old, { force: true });
   fs.copyFileSync(r.filePaths[0], path.join(ROOT, `wallpaper.${ext}`));
   return true;
 });
 h('wall:reset', () => { const f = wallFile(); if (f) fs.rmSync(f, { force: true }); return true; });
+h('ui:zoom', z => { const f = Math.min(1.5, Math.max(0.75, +z || 1)); if (win) win.webContents.setZoomFactor(f); return f; });
 
 // ===== Скины =====
 h('skin:get', () => extras.skinGet());
-h('skin:pick', async () => {
+hs('skin:pick', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Выбери скин', filters: [{ name: 'Скин Minecraft', extensions: ['png'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return extras.skinGet();
   return extras.skinFromFile(r.filePaths[0]);
 });
-h('skin:nick', async nick => {
+hs('skin:nick', async nick => {
   const { getJSON, download } = require('./net');
   const fetchBuf = async url => { const tmp = path.join(app.getPath('temp'), `ol-skin-${Date.now()}.png`); await download(url, tmp); const b = fs.readFileSync(tmp); fs.rmSync(tmp, { force: true }); return b; };
   return extras.skinFromNick(String(nick).trim(), getJSON, fetchBuf);
 });
-h('skin:meta', meta => extras.skinSetMeta({ model: meta.model === 'slim' ? 'slim' : meta.model === 'classic' ? 'classic' : undefined, inGame: typeof meta.inGame === 'boolean' ? meta.inGame : undefined }));
-h('skin:clear', () => extras.skinClear());
+hs('skin:meta', meta => extras.skinSetMeta({ model: meta.model === 'slim' ? 'slim' : meta.model === 'classic' ? 'classic' : undefined, inGame: typeof meta.inGame === 'boolean' ? meta.inGame : undefined }));
+hs('skin:clear', () => extras.skinClear());
 h('skin:history', () => extras.skinHistory());
+// скин поменялся: друзья получат новый
+function skinChanged() { try { const sk = extras.skinGet(); friends.setMySkin(sk && sk.inGame ? extras.skinPath() : null, sk?.model); } catch {} }
 // стандартный Стив: берём текстуру с серверов Mojang, как официальный лаунчер, и храним у себя
 const STEVE_URL = 'https://textures.minecraft.net/texture/31f477eb1a7beee631c2ca64d06f8f68fa93a3386d04452ab27f43acdf1b60cb';
 h('skin:steve', async () => {
@@ -527,7 +550,7 @@ h('skin:steve', async () => {
   if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); await require('./net').download(STEVE_URL, f); }
   return 'data:image/png;base64,' + fs.readFileSync(f).toString('base64');
 });
-h('skin:use', id => extras.skinUse(String(id)));
+hs('skin:use', id => extras.skinUse(String(id)));
 h('skin:forget', id => extras.skinForget(String(id)));
 // редакторы и каталоги скинов из интернета: открываем в окне лаунчера, а скачанный PNG сразу становится скином
 const SKIN_SITES = {
@@ -550,7 +573,7 @@ h('skin:web', key => {
       item.setSavePath(tmp);
       item.once('done', (_e2, state) => {
         if (state !== 'completed') return;
-        try { const sk = extras.skinFromFile(tmp); sk.source = name; send('skin:imported', sk); if (skinWin && !skinWin.isDestroyed()) skinWin.setTitle('Скин сохранён в OneLauncher: ' + name); }
+        try { const sk = extras.skinFromFile(tmp); sk.source = name; skinChanged(); send('skin:imported', sk); if (skinWin && !skinWin.isDestroyed()) skinWin.setTitle('Скин сохранён в OneLauncher: ' + name); }
         catch (e) { send('skin:webError', e.message); }
         fs.rmSync(tmp, { force: true });
       });
@@ -568,7 +591,7 @@ h('skin:web', key => {
   skinWin.loadURL(site.url);
   return true;
 });
-h('skin:file', f => { if (!/\.png$/i.test(String(f))) throw new Error('Нужен PNG-файл'); return extras.skinFromFile(String(f)); });
+hs('skin:file', f => { if (!/\.png$/i.test(String(f))) throw new Error('Нужен PNG-файл'); return extras.skinFromFile(String(f)); });
 
 // ===== Серверы =====
 h('servers:list', () => extras.serversList());
@@ -589,7 +612,84 @@ h('saves:import', (id, src) => extras.importSave(savesOf(id), src));
 h('sys:info', () => ({ totalMb: Math.round(require('os').totalmem() / 1048576), autoMb: autoRam() }));
 h('stats:get', () => ({ sessions: extras.sessions() }));
 
+// ===== Свой сервер =====
+srv.init({
+  instDir, gameDir, loadInst, send, content, loaderVersions, installerUrl, vanillaJson,
+  getJSON: require('./net').getJSON, postJSON: require('./net').postJSON, download: require('./net').download, sha1File: require('./net').sha1File,
+  ensureJava: comp => ensureJava(DATA, comp, () => {}),
+  // адрес сервера видят друзья в лаунчере
+  onAddress: async (id, addr) => {
+    if (!addr) return friends.publish({ st: running.size ? 'playing' : 'online', addr: null, code: null });
+    const inst = loadInst(id);
+    let code = null;
+    try { const r = await share.makeCode(await withLoaderVersion(inst), gameDir(id)); if (r.code.length <= 2400) code = r.code; } catch {}
+    friends.publish({ st: 'hosting', pack: { n: inst.name + ' (сервер)', v: inst.mcVersion, l: inst.loader }, addr, code });
+  },
+});
+h('server:start', (id, opts) => srv.start(id, opts || {}));
+h('server:stop', () => srv.stop());
+h('server:cmd', t => srv.command(t));
+h('server:state', () => srv.state());
+h('server:log', id => srv.logOf(id));
+h('server:settings', id => srv.settings(id));
+h('server:open', id => { const d = srv.dir(id); fs.mkdirSync(d, { recursive: true }); return shell.openPath(d); });
+
+// ===== 4.0 =====
+four.init({ ROOT, TMP, appData: app.getPath('appData'), gameDir, instDir, content, getJSON, listInstances, createInstance, saveInst });
+h('mods:check', id => four.checkMods(loadInst(id)));
+h('mods:fix', async (id, issues) => { const inst = loadInst(id); const r = await four.fixMods(inst, issues); saveInst(inst); return r; });
+h('profile:info', () => four.profileInfo());
+h('profile:save', id => four.profileSave(id));
+h('profile:apply', id => four.profileApply(id, { force: true }));
+h('profile:clear', () => four.profileClear());
+h('gfx:auto', async id => {
+  let gpu = '';
+  try { const g = await app.getGPUInfo('basic'); const d = (g.gpuDevice || []).find(x => x.active) || (g.gpuDevice || [])[0]; gpu = d?.deviceString || g.auxAttributes?.glRenderer || ''; } catch {}
+  return four.autoGraphics(id, gpu);
+});
+h('import:scan', () => four.importScan());
+h('import:run', (item, opts) => four.importOne(item, opts || {}));
+h('pack:check', id => four.packCheck(loadInst(id)));
+h('pack:update', async (id, versionId) => {
+  if (running.has(id)) throw new Error('Сначала закрой игру');
+  try { extras.autoBackup(id, gameDir(id)); } catch {}
+  return four.packUpdate(loadInst(id), versionId, p => send('pack:progress', p));
+});
+h('discord:status', () => discord.status());
+
+// ===== Запись моментов: последние 30–60 секунд игры по горячей клавише =====
+const CLIPS = path.join(ROOT, 'clips');
+let clipKeyOn = null;
+function clipsOn(on) {
+  const { globalShortcut } = require('electron');
+  const s = getSettings();
+  if (clipKeyOn) { try { globalShortcut.unregister(clipKeyOn); } catch {} clipKeyOn = null; }
+  send('clips:state', { on: !!(on && s.clips), len: s.clipLen || 60 });
+  if (!on || !s.clips) return;
+  try { if (globalShortcut.register(s.clipKey || 'F8', () => send('clips:save', null))) clipKeyOn = s.clipKey || 'F8'; } catch {}
+}
+h('clips:source', async () => {
+  const { desktopCapturer } = require('electron');
+  const list = await desktopCapturer.getSources({ types: ['window', 'screen'], thumbnailSize: { width: 0, height: 0 } });
+  const mc = list.find(x => /^Minecraft/i.test(x.name));
+  return (mc || list.find(x => x.id.startsWith('screen:')) || {}).id || null;
+});
+h('clips:write', (buf, ext) => {
+  fs.mkdirSync(CLIPS, { recursive: true });
+  const f = path.join(CLIPS, `Момент ${new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '-')}.${ext === 'mp4' ? 'mp4' : 'webm'}`);
+  fs.writeFileSync(f, Buffer.from(buf));
+  return f;
+});
+h('clips:list', () => {
+  if (!fs.existsSync(CLIPS)) return [];
+  return fs.readdirSync(CLIPS).filter(f => /\.(webm|mp4)$/.test(f)).map(f => { const p = path.join(CLIPS, f); const st = fs.statSync(p); return { name: f, path: p, url: require('url').pathToFileURL(p).href, size: st.size, time: st.mtimeMs }; }).sort((a, b) => b.time - a.time);
+});
+h('clips:reveal', p => p ? shell.showItemInFolder(p) : (fs.mkdirSync(CLIPS, { recursive: true }), shell.openPath(CLIPS)));
+h('clips:delete', p => { if (path.dirname(p) === CLIPS) fs.rmSync(p, { force: true }); });
+
 h('friends:get', () => friends.snapshot());
+h('friends:send', (id, text) => friends.sendMsg(id, text));
+h('friends:chat', id => friends.readChat(id));
 h('friends:add', code => friends.add(code));
 h('friends:remove', id => friends.remove(id));
 h('friends:invite', id => friends.invite(id));
@@ -716,7 +816,9 @@ h('pack:install', async (source, meta = {}) => {
     let icon = meta.icon || null;
     if (meta.iconPath) icon = copyIcon(id, meta.iconPath);
     const inst = { id, name: meta.name || r.name || 'Модпак', mcVersion: r.mcVersion, loader: r.loader, loaderVersion: r.loaderVersion, icon, group: meta.group || '', created: Date.now(), playTime: 0, content: {}, banner: /^https:\/\//.test(meta.banner || '') ? meta.banner : null, pack: { source: source.kind, version: r.packVersion || null, versionId: vid || null, projectId: meta.projectId || null } };
+    try { inst.pack.files = fs.readdirSync(path.join(gd, 'mods')); } catch {}
     saveInst(inst);
+    if (getSettings().applyProfile) { try { four.profileApply(id, { force: true }); } catch {} }
     return { inst, blocked: r.blocked };
   } catch (e) { fs.rmSync(instDir(id), { recursive: true, force: true }); throw e; }
 });
@@ -823,6 +925,13 @@ h('share:mrpack', async id => {
 h('share:launcherUrl', () => LAUNCHER_URL);
 h('clipboard:read', () => clipboard.readText().slice(0, 20000));
 h('clipboard:write', text => { clipboard.writeText(String(text)); return true; });
+h('clipboard:image', dataUrl => { clipboard.writeImage(nativeImage.createFromDataURL(String(dataUrl))); return true; });
+h('file:saveImage', async (dataUrl, name) => {
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('pictures'), String(name || 'image.png').replace(/[<>:"/\\|?*]/g, '_')), filters: [{ name: 'PNG', extensions: ['png'] }] });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, Buffer.from(String(dataUrl).split(',')[1], 'base64'));
+  return r.filePath;
+});
 
 h('open:url', url => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
 h('open:root', () => shell.openPath(ROOT));
@@ -912,6 +1021,7 @@ h('update:install', () => applyUpdate());
 h('update:state', () => ({ ...updateState, current: APP_VERSION }));
 let friendsBye = false;
 app.on('before-quit', e => {
+  srv.killAll();
   if (!friendsBye) { friendsBye = true; e.preventDefault(); friends.goOffline().finally(() => app.quit()); return; }
   if (updateState.status === 'ready' && updateState.kind === 'installer' && !running.size) {
     updateState.status = 'installing';
@@ -997,7 +1107,9 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 if (gotLock) app.whenReady().then(() => {
   protocol.handle('olimg', handleImage);
   createWindow();
-  try { friends.start(path.join(ROOT, 'friends.json'), (getSettings().username || 'Player').trim(), snap => send('friends:update', snap), ev => send('friends:event', ev)); } catch {}
+  friends.setSkinDir(path.join(ROOT, 'friend-skins'));
+  try { friends.start(path.join(ROOT, 'friends.json'), (getSettings().username || 'Player').trim(), snap => send('friends:update', snap), ev => send('friends:event', ev)); skinChanged(); } catch {}
+  try { discord.configure(getSettings().discordId); } catch {}
   setTimeout(() => checkForUpdates(), 4000);
   setInterval(() => checkForUpdates(), 3 * 60 * 60 * 1000);
 });

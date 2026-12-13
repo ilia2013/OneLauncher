@@ -1,9 +1,9 @@
 {
-  "version": "3.2.2",
+  "version": "4.0.0",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "69f7b8c0a09c59aff90ddd70c667aee62201ca5134adf4c9ad44fc6f971bf180",
+  "sha256": "f292fb5dc0512100ec2f1dc5c17227ad01172a6f34c9fee079e9886ecc0fd2e4",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Стандартный скин теперь Стив"
+  "notes": "OneLauncher 4.0: свой сервер в один клик, скины друзей в игре, чат с друзьями, полная настройка оформления, обновление модпака одной кнопкой, мои настройки игры для всех сборок, перенос сборок из TLauncher, Prism и обычного Minecraft, проверка модов перед запуском, графика под компьютер, «Мой год в Minecraft», запись моментов, статус в Discord."
 }

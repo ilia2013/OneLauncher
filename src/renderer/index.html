@@ -26,7 +26,8 @@
       <div class="sb-label">Недавние</div>
       <div class="sb-recent" id="sbRecent"></div>
       <div class="sb-bottom">
-        <button class="sb-icon" id="btnInvite" title="Пригласить в OneLauncher"><i class="ic ic-userplus"></i></button>
+        <button class="sb-icon" id="btnInvite" title="Друзья"><i class="ic ic-userplus"></i></button>
+        <button class="sb-icon" id="btnTheme" title="Оформление"><i class="ic ic-brush"></i></button>
         <button class="sb-icon" id="btnFolder" title="Папка лаунчера"><i class="ic ic-folder"></i></button>
         <button class="sb-icon" id="btnSettings" title="Настройки"><i class="ic ic-gear"></i></button>
       </div>
@@ -98,6 +99,7 @@
               <input id="instFilter" class="search" placeholder="Поиск по сборкам" />
               <div class="chips" id="libGroups"></div>
               <select id="libSort"><option value="recent">Недавние</option><option value="name">По названию</option><option value="time">По времени в игре</option></select>
+              <button class="btn" id="btnImport" title="Перенести сборки из обычного Minecraft, TLauncher или Prism"><i class="ic ic-download"></i>Перенести</button>
               <button class="btn primary" id="btnAdd"><i class="ic ic-plus"></i>Новая сборка</button>
             </div>
             <div id="instGroups"></div>
@@ -162,6 +164,11 @@
         <!-- Друзья -->
         <section class="view" id="view-friends">
           <div class="scroll"><div class="fr-page" id="friendsPage"></div></div>
+        </section>
+
+        <!-- Оформление -->
+        <section class="view" id="view-theme">
+          <div class="scroll"><div class="th-page" id="themePage"></div></div>
         </section>
 
         <!-- Помощник -->

@@ -188,13 +188,21 @@ async function loadNews() {
 // фон главной: обои Deep Freeze или своя картинка игрока; одна картинка, медленное движение только на видеокарте
 async function renderStage() {
   const bg = $('#stageBg');
-  const wall = (await api.call('wall:get').catch(() => null)) || 'wall-deepfreeze.jpg';
-  if (bg.dataset.src !== wall) {
-    bg.dataset.src = wall;
-    const img = new Image();
-    img.className = 'stage-img'; img.alt = ''; img.decoding = 'async'; img.src = wall;
-    img.onload = () => { const old = $$('.stage-img', bg); bg.appendChild(img); requestAnimationFrame(() => img.classList.add('on')); setTimeout(() => old.forEach(o => o.remove()), 1200); };
+  const w = (await api.call('wall:get').catch(() => null)) || { url: 'wall-deepfreeze.jpg', video: false };
+  if (bg.dataset.src !== w.url) {
+    bg.dataset.src = w.url;
+    const show = el2 => { const old = $$('.stage-img', bg); bg.appendChild(el2); requestAnimationFrame(() => el2.classList.add('on')); setTimeout(() => old.forEach(o => o.remove()), 1200); };
+    if (w.video) {
+      const v = document.createElement('video');
+      v.className = 'stage-img is-video'; v.muted = true; v.loop = true; v.autoplay = true; v.playsInline = true; v.src = w.url;
+      v.oncanplay = () => { v.oncanplay = null; show(v); };
+    } else {
+      const img = new Image();
+      img.className = 'stage-img'; img.alt = ''; img.decoding = 'async'; img.src = w.url;
+      img.onload = () => show(img);
+    }
   }
+  if (SNOW.on && !$('#snow')) setSnow(true);
   const d = await loadNews();
   const n = d.news.find(x => /Java/.test(x.category)) || d.news[0], sn = $('#stageNews');
   if (n) {
@@ -358,6 +366,22 @@ function openSettings(focusNick = false) {
         <span>Свой ключ API:</span><input type="password" id="sCf" value="${esc(s.cfApiKey)}" placeholder="Не обязательно" />
         <span></span><span class="hint-text" style="text-align:left">Карты и модпаки CurseForge работают сразу. Свой ключ нужен, только если встроенный перестанет работать. <a id="cfLink">Получить ключ</a></span>
       </div></div>
+      <div class="groupbox"><span class="gb-title">Мои настройки игры</span>
+        <label class="chk"><input type="checkbox" id="sProf" ${s.applyProfile !== false ? 'checked' : ''}/> Переносить мои клавиши, звук и графику в каждую новую сборку</label>
+        <div class="row"><span class="grow hint-text" id="sProfInfo">Сохрани настройки на вкладке «Настройки» любой сборки.</span><button class="btn" id="sProfClear" hidden>Забыть</button></div>
+      </div>
+      <div class="groupbox"><span class="gb-title">Запись моментов</span>
+        <label class="chk"><input type="checkbox" id="sClips" ${s.clips ? 'checked' : ''}/> Записывать последние секунды игры, сохранять по клавише</label>
+        <div class="form-grid" style="margin-top:6px">
+          <span>Клавиша:</span><select id="sClipKey">${['F7', 'F8', 'F9', 'F10', 'Alt+F9', 'Alt+F10'].map(k => `<option ${k === (s.clipKey || 'F8') ? 'selected' : ''}>${k}</option>`).join('')}</select>
+          <span>Длина:</span><select id="sClipLen">${[30, 60].map(n => `<option value="${n}" ${n === (s.clipLen || 60) ? 'selected' : ''}>до ${n} секунд</option>`).join('')}</select>
+        </div>
+        <span class="hint-text">Запись идёт только пока запущена игра и только у тебя на компьютере. Видео сохраняются в папку «Моменты».</span>
+      </div>
+      <div class="groupbox"><span class="gb-title">Статус в Discord</span><div class="form-grid" style="margin-top:4px">
+        <span>Application ID:</span><input type="text" id="sDiscord" value="${esc(s.discordId || '')}" placeholder="Не обязательно" spellcheck="false" />
+        <span></span><span class="hint-text" style="text-align:left">Друзья в Discord увидят, во что ты играешь. Как получить ID: открой <a id="dcLink">discord.com/developers</a>, нажми New Application, назови его OneLauncher, скопируй Application ID и вставь сюда. Картинку можно загрузить в Rich Presence → Art Assets с именем <b>logo</b>. <span id="dcState"></span></span>
+      </div></div>
       <label class="chk"><input type="checkbox" id="sHide" ${s.closeOnLaunch ? 'checked' : ''}/> Сворачивать лаунчер при запуске игры</label>
       <div class="row"><span class="grow hint-text" id="sVer">OneLauncher</span><button class="btn" id="sUpd"><i class="ic ic-refresh"></i>Проверить обновления</button></div>`,
     footer: `<span class="grow"></span><button class="btn" data-c>Отмена</button><button class="btn ok" data-s>OK</button>`,
@@ -371,6 +395,10 @@ function openSettings(focusNick = false) {
   };
   $('#clLink', m.root).onclick = () => api.call('open:url', 'https://console.anthropic.com/settings/keys');
   $('#cfLink', m.root).onclick = () => api.call('open:url', 'https://console.curseforge.com/');
+  $('#dcLink', m.root).onclick = () => api.call('open:url', 'https://discord.com/developers/applications');
+  api.call('discord:status').then(d => { if (d.enabled) $('#dcState', m.root).textContent = d.connected ? 'Подключено.' : 'Discord не запущен или ID неверный.'; });
+  api.call('profile:info').then(p => { if (p) { $('#sProfInfo', m.root).textContent = `Сохранены ${new Date(p.time).toLocaleDateString('ru-RU')}: ${p.keys} клавиш, звук, графика`; $('#sProfClear', m.root).hidden = false; } });
+  $('#sProfClear', m.root).onclick = async () => { await api.call('profile:clear'); $('#sProfInfo', m.root).textContent = 'Настройки забыты'; $('#sProfClear', m.root).hidden = true; };
   $('[data-c]', m.root).onclick = m.close;
   $('[data-s]', m.root).onclick = async () => {
     const nick = $('#sNick', m.root).value.trim();
@@ -379,6 +407,7 @@ function openSettings(focusNick = false) {
       username: nick, ramMin: 0, ramMax: ram.value(), ...res.value(),
       javaPath: $('#sJava', m.root).value.trim(), jvmArgs: $('#sArgs', m.root).value.trim(),
       cfApiKey: $('#sCf', m.root).value.trim(), claudeKey: $('#sClaude', m.root).value.trim(), closeOnLaunch: $('#sHide', m.root).checked,
+      applyProfile: $('#sProf', m.root).checked, clips: $('#sClips', m.root).checked, clipKey: $('#sClipKey', m.root).value, clipLen: +$('#sClipLen', m.root).value, discordId: $('#sDiscord', m.root).value.trim(),
     }), 'Настройки сохранены');
     renderAccount(); m.close(); renderAiEngine();
     if (currentTab === 'maps') showMaps(true);
@@ -486,7 +515,7 @@ function popMenu(anchor, items) {
 // Страница сборки
 const INST_TABS = [
   ['overview', 'Обзор'], ['mods', 'Моды'], ['resourcepacks', 'Ресурспаки'], ['shaderpacks', 'Шейдеры'],
-  ['saves', 'Миры'], ['screenshots', 'Скриншоты'], ['console', 'Консоль'], ['settings', 'Настройки'],
+  ['saves', 'Миры'], ['screenshots', 'Скриншоты'], ['server', 'Сервер'], ['console', 'Консоль'], ['settings', 'Настройки'],
 ];
 let consoleSink = null;
 const curInst = () => S.instances.find(x => x.id === NAV.arg?.id);
@@ -564,6 +593,7 @@ async function showInstTab(k) {
   const tok = pane.dataset.tok = String(Math.random());
   const ctx = { pane, tok, refresh: () => showInstTab(k), alive: () => pane.dataset.tok === tok && document.body.contains(pane), dlg: { setTitle: () => renderInstanceHeader() } };
   if (k === 'overview') return paneOverview(ctx, i);
+  if (k === 'server') return paneServer(ctx, i);
   if (k === 'console') return paneConsole(ctx, id);
   if (k === 'settings') { await paneVersion(ctx, i); if (ctx.alive()) paneInstSettings(ctx, curInst()); return; }
   if (k === 'screenshots') return paneShots(ctx, i);
@@ -583,6 +613,7 @@ async function paneOverview({ pane, alive }, i) {
       <button class="ov-act" data-o="optimize"><i class="ic ic-bolt"></i><b>Оптимизировать</b><span>Моды на FPS в один клик</span></button>
       <button class="ov-act" data-o="updates"><i class="ic ic-refresh"></i><b>Обновить моды</b><span>Свежие версии с Modrinth в один клик</span></button>
     </div>
+    <div id="ovPack"></div>
     <div class="sec-h small"><h3>Последние добавленные моды</h3><button class="link" data-o="mods">Все моды</button></div>
     <div class="ov-mods" id="ovList"></div>`;
   pane.onclick = e => {
@@ -597,6 +628,7 @@ async function paneOverview({ pane, alive }, i) {
     if (o === 'worlds') safe(() => api.call('inst:addLocal', i.id, 'saves')).then(r => r?.length && toast('Мир добавлен: ' + r.join(', ')));
     if (o === 'mods') showInstTab('mods');
   };
+  if (i.pack?.source === 'modrinth' && i.pack.projectId) api.call('pack:check', i.id).then(u => { if (u && alive()) packUpdateBox($('#ovPack', pane), i, u); }).catch(() => {});
   const [mods, worlds, shots] = await Promise.all(['mods', 'saves', 'screenshots'].map(f => api.call('inst:files', i.id, f).catch(() => [])));
   if (!alive()) return;
   $('#ovMods').textContent = mods.filter(f => f.enabled).length; $('#ovWorlds').textContent = worlds.length; $('#ovShots').textContent = shots.length;
@@ -1031,7 +1063,13 @@ function paneInstSettings({ pane }, i) {
       <span>Путь к Java:</span><input type="text" id="iJava" value="${esc(i.javaPath || '')}" placeholder="как в общих настройках" />
       <span>Аргументы JVM:</span><input type="text" id="iArgs" value="${esc(i.jvmArgs || '')}" placeholder="как в общих настройках" />
     </div></div>
-    <div><button class="btn ok" id="iSave"><i class="ic ic-check"></i>Применить</button></div>`);
+    <div><button class="btn ok" id="iSave"><i class="ic ic-check"></i>Применить</button></div>
+    <div class="groupbox"><span class="gb-title">Настройки игры</span>
+      <div class="gs-row"><div class="grow"><b>Мои настройки</b><span class="hint-text">Клавиши, звук, чувствительность мыши и графика. Сохрани один раз и переноси в любую сборку.</span></div>
+        <button class="btn" id="iProfSave">Сохранить отсюда</button><button class="btn" id="iProfApply">Применить сюда</button></div>
+      <div class="gs-row"><div class="grow"><b>Графика под мой компьютер</b><span class="hint-text">Лаунчер смотрит на видеокарту, память и процессор и ставит дальность прорисовки, частицы и тени так, чтобы игра шла плавно.</span></div>
+        <button class="btn" id="iGfx"><i class="ic ic-bolt"></i>Подобрать</button></div>
+    </div>`);
   const ram = ramControl($('#iRam', pane), i.ramMax || 0, 'inherit');
   $$('[data-sh]', pane).forEach(c => c.onchange = async () => {
     c.disabled = true;
@@ -1039,6 +1077,13 @@ function paneInstSettings({ pane }, i) {
     catch (e) { c.checked = !c.checked; toast(e.message, true); }
     c.disabled = false;
   });
+  $('#iProfSave', pane).onclick = () => safe(() => api.call('profile:save', i.id), 'Настройки сохранены: теперь их можно применить к любой сборке');
+  $('#iProfApply', pane).onclick = async () => { const r = await safe(() => api.call('profile:apply', i.id)); if (r === false) toast('Сначала сохрани свои настройки в какой-нибудь сборке', true); else if (r) toast('Твои настройки перенесены в эту сборку'); };
+  $('#iGfx', pane).onclick = async () => {
+    if (i.running) return toast('Закрой игру: настройки применятся при следующем запуске', true);
+    const r = await safe(() => api.call('gfx:auto', i.id));
+    if (r) toast(`${r.name}: дальность ${r.renderDistance} чанков. Видеокарта: ${r.gpu}, память ${r.ram} ГБ`);
+  };
   $('#iSave', pane).onclick = async () => {
     await safe(() => api.call('inst:update', i.id, { ramMin: null, ramMax: ram.value() || null, javaPath: $('#iJava', pane).value.trim(), jvmArgs: $('#iArgs', pane).value.trim() }), 'Сохранено');
     loadInstances();
@@ -1049,9 +1094,16 @@ function paneInstSettings({ pane }, i) {
 async function launchInst(id, extra) {
   const i = S.instances.find(x => x.id === id);
   if (!i || i.running) return;
+  if (i.loader !== 'vanilla' && !extra?.noCheck) {
+    const chk = await api.call('mods:check', id).catch(() => null);
+    if (chk && chk.issues.length) {
+      const go2 = await modIssues(i, chk.issues);
+      if (!go2) return;
+    }
+  }
   S.logs[id] = [];
   setStatus(extra?.join ? `«${i.name}»: захожу к другу на ${extra.join}…` : `Запуск «${i.name}»…`);
-  try { await api.call('inst:launch', id, extra || null); }
+  try { const { noCheck, ...ex } = extra || {}; await api.call('inst:launch', id, Object.keys(ex).length ? ex : null); }
   catch (e) { toast('Ошибка запуска: ' + e.message, true); setStatus('Ошибка запуска'); progress(null); pushLog(id, 'ОШИБКА: ' + e.message); }
 }
 function setStatus(t) { $('#statusText').textContent = t; }
@@ -1242,15 +1294,15 @@ const targetInst = () => S.instances.find(i => i.id === S.target);
 
 // Навигация между страницами
 const NAV = { page: 'home', arg: null, history: [] };
-const PAGE_TITLES = { home: 'Главная', library: 'Мои сборки', browse: 'Каталог', top: 'Популярное', servers: 'Серверы', friends: 'Друзья', skins: 'Скины', ai: 'Помощник' };
-const VIEW_OF = { home: 'view-home', library: 'view-library', instance: 'view-instance', browse: 'view-catalog', top: 'view-top', servers: 'view-servers', friends: 'view-friends', skins: 'view-skins', ai: 'view-ai' };
+const PAGE_TITLES = { home: 'Главная', library: 'Мои сборки', browse: 'Каталог', top: 'Популярное', servers: 'Серверы', friends: 'Друзья', skins: 'Скины', ai: 'Помощник', theme: 'Оформление' };
+const VIEW_OF = { home: 'view-home', library: 'view-library', instance: 'view-instance', browse: 'view-catalog', top: 'view-top', servers: 'view-servers', friends: 'view-friends', skins: 'view-skins', ai: 'view-ai', theme: 'view-theme' };
 let currentTab = 'home';
 let CAT_TAB = 'mod';
 
 // плавная смена страниц: браузер сам делает перекрёстное затухание (View Transitions)
 function go(page, arg = null, opt = {}) {
   const run = () => goNow(page, arg, opt);
-  const calm = document.body.classList.contains('idle') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const calm = document.body.classList.contains('idle') || document.body.classList.contains('still') || matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (document.startViewTransition && !calm && booted && (NAV.page !== page || page === 'instance')) document.startViewTransition(run);
   else run();
 }
@@ -1283,6 +1335,7 @@ function goNow(page, arg = null, { back = false } = {}) {
   if (page === 'ai') showAi();
   if (page === 'friends') renderFriends();
   if (page === 'servers') renderServers();
+  if (page === 'theme') renderThemePage();
   if (page === 'skins') renderSkins(); else if (SKIN.viewer) SKIN.viewer.renderPaused = true;
 }
 function goBack() { const h = NAV.history.pop(); if (h) go(h.page, h.arg, { back: true }); else go('library', null, { back: true }); }
@@ -1533,7 +1586,7 @@ async function optimizeInst(i) {
 
 
 // Друзья
-const FR = { code: '', friends: [], connected: false };
+const FR = { code: '', friends: [], connected: false, chatWith: null };
 const agoFine = t => { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'только что' : m < 60 ? `${m} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : timeAgo(t); };
 const FR_ST = { online: 'В сети', playing: 'Играет', hosting: 'Открыл мир', offline: 'Не в сети' };
 function frStatus(f) {
@@ -1545,13 +1598,23 @@ function frStatus(f) {
 function onFriends(snap) {
   Object.assign(FR, snap);
   const on = FR.friends.filter(f => f.st !== 'offline').length;
-  $('#frCount').textContent = on || '';
-  $('#frCount').classList.toggle('on', on > 0);
+  const unread = FR.friends.reduce((a, f) => a + (f.unread || 0), 0);
+  $('#frCount').textContent = unread || on || '';
+  $('#frCount').classList.toggle('on', on > 0 && !unread);
+  $('#frCount').classList.toggle('unread', unread > 0);
   if (NAV.page === 'friends') renderFriends();
 }
 api.on('friends:update', onFriends);
 api.on('friends:event', ev => {
   if (ev.type === 'added-me') toast(`${ev.nick} добавил тебя в друзья`);
+  if (ev.type === 'msg') {
+    if (NAV.page === 'friends' && FR.chatWith === ev.id) api.call('friends:chat', ev.id).then(drawMsgs);
+    else {
+      const b = updateBanner(`<i class="ic ic-send"></i><span><b>${esc(ev.nick)}</b>: ${esc(String(ev.text).slice(0, 120))}</span><button class="btn accent" data-r>Ответить</button><button class="btn" data-no>Позже</button>`);
+      $('[data-r]', b).onclick = () => { updateBanner(null); go('friends'); setTimeout(() => openChat(ev.id), 100); };
+      $('[data-no]', b).onclick = () => updateBanner(null);
+    }
+  }
   if (ev.type === 'hosting' || ev.type === 'invite') {
     const what = ev.type === 'invite' ? 'зовёт тебя в свой мир' : 'открыл мир';
     const b = updateBanner(`<i class="ic ic-users"></i><span><b>${esc(ev.nick)}</b> ${what} «${esc(ev.pack?.n || '')}»<br><span class="muted">${esc(ev.pack?.v || '')} ${LOADER_NAME[ev.pack?.l] || ''}</span></span><button class="btn accent" data-j>Зайти</button><button class="btn" data-no>Позже</button>`);
@@ -1587,49 +1650,96 @@ async function joinFriend(f) {
 
 function renderFriends() {
   const box = $('#friendsPage');
+  if (!box.dataset.built) {
+    box.dataset.built = '1';
+    box.innerHTML = `
+      <div class="fr-top">
+        <div class="card fr-me">
+          <div class="fr-me-h"><b>Твой код друга</b><span class="fr-conn" id="frConn"></span></div>
+          <div class="hint-text">Отправь его другу. Когда он добавит код, вы появитесь друг у друга в списке, сможете переписываться и видеть скины друг друга в игре.</div>
+          <code class="fr-code" id="frCode"></code>
+          <div class="row"><button class="btn primary" data-f="copyinv"><i class="ic ic-send"></i>Скопировать приглашение</button><button class="btn" data-f="copycode"><i class="ic ic-copy"></i>Только код</button></div>
+        </div>
+        <div class="card fr-add">
+          <b>Добавить друга</b>
+          <div class="hint-text">Вставь код, который прислал друг. Он начинается с OLF1:</div>
+          <div class="row nowrap"><input type="text" id="frCodeIn" placeholder="OLF1:…" spellcheck="false"><button class="btn primary" data-f="add"><i class="ic ic-plus"></i>Добавить</button></div>
+        </div>
+      </div>
+      <div class="fr-body"><div class="fr-lists" id="frLists"></div><div class="fr-chat card" id="frChat" hidden></div></div>`;
+    $('#frCodeIn', box).onkeydown = e => { if (e.key === 'Enter') $('[data-f=add]', box).click(); };
+    box.onclick = async e => {
+      const b = e.target.closest('[data-f]');
+      const row = e.target.closest('.fr-row');
+      if (!b && row) return openChat(row.dataset.id);
+      if (!b) return;
+      const a = b.dataset.f, f = FR.friends.find(x => x.id === b.closest('[data-id]')?.dataset.id);
+      if (a === 'copycode') { await api.call('clipboard:write', FR.code); toast('Код друга скопирован'); }
+      if (a === 'copyinv') { const url = await api.call('share:launcherUrl'); await api.call('clipboard:write', `Давай играть в Minecraft вместе!\n1) Скачай лаунчер OneLauncher: ${url}\n2) Скопируй это сообщение и открой лаунчер, он сам добавит меня в друзья.\n\nМой код друга: ${FR.code}`); toast('Приглашение скопировано, отправь его другу'); }
+      if (a === 'add') { const inp = $('#frCodeIn', box); if (await addFriend(inp.value)) inp.value = ''; }
+      if (a === 'join' && f) joinFriend(f);
+      if (a === 'pack' && f?.code) openCreate('code', f.code);
+      if (a === 'chat' && f) openChat(f.id);
+      if (a === 'invite' && f) { try { await api.call('friends:invite', f.id); toast(`${f.nick} получил приглашение`); } catch (er) { toast(er.message, true); } }
+      if (a === 'more' && f) popMenu(b, [
+        { icon: 'trash', label: 'Удалить из друзей', danger: true, run: async () => { if (await confirmBox(`Удалить ${f.nick} из друзей?`)) { if (FR.chatWith === f.id) closeChat(); onFriends(await api.call('friends:remove', f.id)); } } },
+      ]);
+    };
+  }
+  $('#frConn').className = `fr-conn ${FR.connected ? 'on' : ''}`; $('#frConn').textContent = FR.connected ? 'Подключено' : 'Подключение…';
+  $('#frCode').textContent = FR.code || '…'; $('#frCode').title = FR.code;
   const online = FR.friends.filter(f => f.st !== 'offline').sort((a, b) => (b.st === 'hosting') - (a.st === 'hosting'));
   const offline = FR.friends.filter(f => f.st === 'offline').sort((a, b) => (b.seen || 0) - (a.seen || 0));
   const hosting = Object.keys(S.host).length > 0;
-  const row = f => `<div class="fr-row ${f.st}" data-id="${esc(f.id)}">
+  const row = f => `<div class="fr-row ${f.st} ${FR.chatWith === f.id ? 'sel' : ''}" data-id="${esc(f.id)}">
       <div class="fr-ava"><img src="${monogram(f.nick, false)}" alt=""><i></i></div>
-      <div class="grow"><b>${esc(f.nick)}</b><span>${frStatus(f)}</span></div>
+      <div class="grow"><b>${esc(f.nick)}${f.hasSkin ? '<em class="fr-skin" title="Ты увидишь его скин в игре"><i class="ic ic-shirt"></i></em>' : ''}</b><span>${frStatus(f)}</span></div>
+      ${f.unread ? `<span class="fr-unread">${f.unread}</span>` : ''}
       ${f.st === 'hosting' ? `<button class="btn primary" data-f="join"><i class="ic ic-play"></i>Зайти</button>` : ''}
       ${hosting && f.st !== 'offline' && f.st !== 'hosting' ? `<button class="btn" data-f="invite"><i class="ic ic-send"></i>Позвать</button>` : ''}
       ${f.code && f.st !== 'offline' ? `<button class="btn icon sm-i" data-f="pack" title="Поставить его сборку"><i class="ic ic-download"></i></button>` : ''}
       <button class="btn icon sm-i ghost" data-f="more" title="Ещё"><i class="ic ic-more"></i></button>
     </div>`;
-  box.innerHTML = `
-    <div class="fr-top">
-      <div class="card fr-me">
-        <div class="fr-me-h"><b>Твой код друга</b><span class="fr-conn ${FR.connected ? 'on' : ''}">${FR.connected ? 'Подключено' : 'Подключение…'}</span></div>
-        <div class="hint-text">Отправь его другу. Когда он добавит код, вы появитесь друг у друга в списке и будете видеть, кто открыл мир.</div>
-        <code class="fr-code" title="${esc(FR.code)}">${esc(FR.code || '…')}</code>
-        <div class="row"><button class="btn primary" data-f="copyinv"><i class="ic ic-send"></i>Скопировать приглашение</button><button class="btn" data-f="copycode"><i class="ic ic-copy"></i>Только код</button></div>
-      </div>
-      <div class="card fr-add">
-        <b>Добавить друга</b>
-        <div class="hint-text">Вставь код, который прислал друг. Он начинается с OLF1:</div>
-        <div class="row nowrap"><input type="text" id="frCodeIn" placeholder="OLF1:…" spellcheck="false"><button class="btn primary" data-f="add"><i class="ic ic-plus"></i>Добавить</button></div>
-      </div>
-    </div>
-    ${FR.friends.length ? `
+  $('#frLists').innerHTML = FR.friends.length ? `
       ${online.length ? `<div class="sec-h small"><h3>В сети · ${online.length}</h3></div><div class="fr-list">${online.map(row).join('')}</div>` : ''}
       ${offline.length ? `<div class="sec-h small"><h3>Не в сети · ${offline.length}</h3></div><div class="fr-list">${offline.map(row).join('')}</div>` : ''}`
-    : `<div class="empty big"><img src="mascot.png" class="empty-mascot" alt=""><b>Пока никого</b>Отправь другу приглашение: он скачает лаунчер, и вы сразу окажетесь в списке друзей друг у друга.</div>`}`;
-  $('#frCodeIn', box).onkeydown = e => { if (e.key === 'Enter') $('[data-f=add]', box).click(); };
-  box.onclick = async e => {
-    const b = e.target.closest('[data-f]'); if (!b) return;
-    const a = b.dataset.f, f = FR.friends.find(x => x.id === b.closest('[data-id]')?.dataset.id);
-    if (a === 'copycode') { await api.call('clipboard:write', FR.code); toast('Код друга скопирован'); }
-    if (a === 'copyinv') { const url = await api.call('share:launcherUrl'); await api.call('clipboard:write', `Давай играть в Minecraft вместе!\n1) Скачай лаунчер OneLauncher: ${url}\n2) Скопируй это сообщение и открой лаунчер, он сам добавит меня в друзья.\n\nМой код друга: ${FR.code}`); toast('Приглашение скопировано, отправь его другу'); }
-    if (a === 'add') { const inp = $('#frCodeIn', box); if (await addFriend(inp.value)) inp.value = ''; }
-    if (a === 'join' && f) joinFriend(f);
-    if (a === 'pack' && f?.code) openCreate('code', f.code);
-    if (a === 'invite' && f) { try { await api.call('friends:invite', f.id); toast(`${f.nick} получил приглашение`); } catch (er) { toast(er.message, true); } }
-    if (a === 'more' && f) popMenu(b, [
-      { icon: 'trash', label: 'Удалить из друзей', danger: true, run: async () => { if (await confirmBox(`Удалить ${f.nick} из друзей?`)) onFriends(await api.call('friends:remove', f.id)); } },
-    ]);
+    : `<div class="empty big"><img src="mascot.png" class="empty-mascot" alt=""><b>Пока никого</b>Отправь другу приглашение: он скачает лаунчер, и вы сразу окажетесь в списке друзей друг у друга.</div>`;
+  if (FR.chatWith) drawChatHead();
+}
+
+// ---------- переписка ----------
+async function openChat(id) {
+  FR.chatWith = id;
+  $('#frChat').hidden = false; $('.fr-body').classList.add('chatting');
+  $$('.fr-row').forEach(r => r.classList.toggle('sel', r.dataset.id === id));
+  $('#frChat').innerHTML = `<div class="ch-head"></div><div class="ch-msgs"></div><div class="ch-in"><input type="text" maxlength="1000" placeholder="Сообщение…" spellcheck="false"><button class="ai-send" title="Отправить"><i class="ic ic-send"></i></button></div>`;
+  drawChatHead();
+  const inp = $('#frChat .ch-in input');
+  const sendIt = async () => {
+    const t = inp.value.trim(); if (!t) return;
+    inp.value = '';
+    try { drawMsgs(await api.call('friends:send', id, t)); } catch (e) { toast(e.message, true); inp.value = t; }
   };
+  inp.onkeydown = e => { if (e.key === 'Enter') sendIt(); };
+  $('#frChat .ai-send').onclick = sendIt;
+  drawMsgs(await api.call('friends:chat', id));
+  inp.focus();
+}
+function closeChat() { FR.chatWith = null; $('#frChat').hidden = true; $('.fr-body').classList.remove('chatting'); }
+function drawChatHead() {
+  const f = FR.friends.find(x => x.id === FR.chatWith), h = $('#frChat .ch-head'); if (!f || !h) return;
+  h.innerHTML = `<div class="fr-ava ${f.st}"><img src="${monogram(f.nick, false)}" alt=""><i></i></div><div class="grow"><b>${esc(f.nick)}</b><span class="muted">${frStatus(f)}</span></div><button class="btn icon sm-i ghost" id="chClose" title="Закрыть"><i class="ic ic-x"></i></button>`;
+  $('#chClose').onclick = closeChat;
+}
+function drawMsgs(list) {
+  const box = $('#frChat .ch-msgs'); if (!box) return;
+  let lastDay = '';
+  box.innerHTML = list.length ? list.map(m => {
+    const d = new Date(m.t), day = d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+    const sep = day !== lastDay ? `<div class="ch-day">${esc(day)}</div>` : ''; lastDay = day;
+    return `${sep}<div class="ch-m ${m.me ? 'me' : ''}"><span>${esc(m.text)}</span><small>${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</small></div>`;
+  }).join('') : '<div class="ch-empty">Напиши первым: «го играть?»</div>';
+  box.scrollTop = box.scrollHeight;
 }
 
 // Игра с другом
@@ -1809,6 +1919,7 @@ const applyIdle = () => {
   const idle = IDLE.hidden || IDLE.game || (IDLE.blur && NAV.page !== 'skins');
   document.body.classList.toggle('idle', IDLE.blur || IDLE.hidden || IDLE.game);
   try { if (SKIN.viewer) SKIN.viewer.renderPaused = idle || NAV.page !== 'skins'; } catch {}
+  $$('video.stage-img').forEach(v => (idle ? v.pause() : v.play().catch(() => {})));
 };
 window.addEventListener('blur', () => { IDLE.blur = true; applyIdle(); });
 window.addEventListener('focus', () => { IDLE.blur = false; applyIdle(); });
@@ -2010,9 +2121,11 @@ $$('#catTabs button').forEach(b => b.onclick = () => go('browse', { cat: b.datas
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g && PAGE_TITLES[g.dataset.go]) go(g.dataset.go); });
 $('#tbBack').onclick = goBack;
 $('#btnAdd').onclick = () => openCreate();
+$('#btnImport').onclick = () => openImport();
 $('#btnSettings').onclick = () => openSettings();
 $('#btnAccount').onclick = () => openSettings(true);
 $('#btnInvite').onclick = () => go('friends');
+$('#btnTheme').onclick = () => go('theme');
 $('#btnFolder').onclick = () => api.call('open:root');
 $('#instFilter').oninput = renderInstances;
 $('#libSort').onchange = renderInstances;
@@ -2024,6 +2137,7 @@ document.addEventListener('keydown', e => {
 
 (async function init() {
   S.settings = await api.call('settings:get');
+  applyTheme();
   renderAccount();
   await loadInstances();
   go('home', null, { back: true });
@@ -2040,7 +2154,7 @@ document.addEventListener('keydown', e => {
 // волна от нажатия на кнопки
 document.addEventListener('pointerdown', e => {
   const b = e.target.closest('.btn, .bigplay, .sb-nav button, .ov-act, .pick');
-  if (!b || b.disabled || document.body.classList.contains('idle')) return;
+  if (!b || b.disabled || document.body.classList.contains('idle') || document.body.classList.contains('still') || document.body.classList.contains('calm')) return;
   const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2;
   const w = document.createElement('span');
   w.className = 'ripple';
@@ -2204,12 +2318,16 @@ function drawServers() {
   box.innerHTML = `
     <div class="srv-head">
       <div><h2>Серверы</h2><div class="hint-text">Добавь сервер, и лаунчер покажет, кто онлайн и какой пинг. «Играть» запускает сборку и сразу заходит на сервер.</div></div>
-      <button class="btn" id="srvRefresh"><i class="ic ic-refresh"></i>Обновить</button>
+      <div class="row nowrap"><button class="btn primary" id="srvOwn"><i class="ic ic-globe"></i>Свой сервер</button><button class="btn" id="srvRefresh"><i class="ic ic-refresh"></i>Обновить</button></div>
     </div>
     <div class="card srv-add"><input type="text" id="srvName" placeholder="Название (необязательно)"><input type="text" id="srvAddr" placeholder="Адрес сервера, например play.example.net" spellcheck="false"><button class="btn primary" id="srvAddBtn"><i class="ic ic-plus"></i>Добавить</button></div>
     <div class="srv-list" id="srvList">${SRV.list.length ? SRV.list.map(sv => `<div class="srv" data-id="${esc(sv.id)}"></div>`).join('') : '<div class="empty big"><b>Серверов пока нет</b>Вставь адрес сервера выше. Учти: серверы с проверкой лицензии не пустят офлайн-ник, подойдут серверы, где вход без лицензии разрешён.</div>'}</div>`;
   SRV.list.forEach(drawServerCard);
   $('#srvRefresh').onclick = pingAll;
+  $('#srvOwn').onclick = e => {
+    if (!S.instances.length) return toast('Сначала создай сборку', true);
+    popMenu(e.currentTarget, S.instances.slice().sort(byRecent).slice(0, 10).map(i => ({ icon: 'box', label: `${i.name} · ${i.mcVersion}`, run: () => go('instance', { id: i.id, tab: 'server' }) })));
+  };
   const add = async () => {
     const addr = $('#srvAddr').value.trim().replace(/^.*?:\/\//, '');
     if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(addr)) return toast('Вставь адрес сервера', true);
@@ -2287,6 +2405,7 @@ async function renderStats() {
   const top = S.instances.filter(i => i.playTime).sort((a, b) => b.playTime - a.playTime).slice(0, 6);
   const wd = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
   box.innerHTML = `
+    <div class="st-acts"><button class="btn primary" id="stYear"><i class="ic ic-star"></i>Мой год в Minecraft</button><button class="btn" id="stClips"><i class="ic ic-play"></i>Моменты</button></div>
     <div class="st-cards">
       <div class="st-card"><i class="ic ic-clock"></i><span>Всего в игре</span><b data-count="${total}">${fmtTime(total)}</b></div>
       <div class="st-card"><i class="ic ic-chart"></i><span>За 7 дней</span><b>${fmtTime(week)}</b></div>
@@ -2307,6 +2426,8 @@ async function renderStats() {
       ${top.length ? top.map((i, k) => `<div class="st-top" style="--i:${k}"><img data-id="${esc(i.id)}" alt=""><span class="grow"><b>${esc(i.name)}</b><em><i style="--w:${(i.playTime / top[0].playTime) * 100}%"></i></em></span><span class="muted">${fmtTime(i.playTime)}</span></div>`).join('') : '<div class="empty">Поиграй немного, и тут появится статистика.</div>'}
     </div>`;
   $$('.st-top img', box).forEach(img => setIcon(img, S.instances.find(x => x.id === img.dataset.id)));
+  $('#stYear', box).onclick = () => openYear();
+  $('#stClips', box).onclick = () => openClips();
   // счётчики плавно набегают
   $$('.cnt', box).forEach(b => { const n = +b.dataset.n, t0 = performance.now(); const tick = t => { const p = Math.min(1, (t - t0) / 700); b.textContent = Math.round(n * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
 }
@@ -2480,3 +2601,406 @@ document.addEventListener('keydown', e => {
   if (sel.tagName !== 'SELECT' || sel.disabled || $('.cs-pop')) return;
   if (e.key === 'Enter' || e.key === ' ' || (e.altKey && e.key === 'ArrowDown')) { e.preventDefault(); openSelectPop(sel); }
 }, true);
+
+// ===================== 4.0 =====================
+
+// ---------- Оформление ----------
+const THEMES = {
+  graphite: { name: 'Графит', c: ['#101113', '#16171a', '#1a1b1f', '#202126', '#292a30', '#33343b'] },
+  midnight: { name: 'Полночь', c: ['#0b0f1a', '#0f1424', '#131a2c', '#182036', '#1f2842', '#28324f'] },
+  oled: { name: 'Чёрная', c: ['#000000', '#050506', '#0c0c0e', '#121215', '#1a1a1e', '#232328'] },
+  forest: { name: 'Лес', c: ['#0b120e', '#0f1712', '#131d17', '#18251d', '#1f2e25', '#28392e'] },
+  sunset: { name: 'Закат', c: ['#14100e', '#191412', '#1f1916', '#261f1b', '#2f2722', '#39302a'] },
+  violet: { name: 'Фиалка', c: ['#110e18', '#15111e', '#1b1626', '#211b2e', '#29223a', '#322a46'] },
+};
+const ACCENTS = ['#2ea84a', '#10b981', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#eab308'];
+const FONTS = { inter: ['Inter', 'Inter, "Segoe UI", sans-serif'], segoe: ['Segoe UI', '"Segoe UI", system-ui, sans-serif'], bahn: ['Bahnschrift', 'Bahnschrift, "Segoe UI", sans-serif'], mono: ['Моноширинный', '"Cascadia Code", Consolas, monospace'] };
+const THEME_DEFAULT = { base: 'graphite', accent: '#2ea84a', radius: 1, zoom: 1, font: 'inter', motion: 'full', sidebar: 'full', dim: 35, snow: false, glow: true };
+const theme = () => ({ ...THEME_DEFAULT, ...(S.settings.theme || {}) });
+const hexRgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+const mix = (h, k) => '#' + hexRgb(h).map(v => Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)).toString(16).padStart(2, '0')).join('');
+function applyTheme(t = theme()) {
+  const r = document.documentElement.style;
+  const base = THEMES[t.base] || THEMES.graphite;
+  ['--bg', '--side', '--s1', '--s2', '--s3', '--s4'].forEach((v, k) => r.setProperty(v, base.c[k]));
+  const [R, G, B] = hexRgb(t.accent);
+  r.setProperty('--accent', t.accent); r.setProperty('--accent-h', mix(t.accent, 0.14));
+  r.setProperty('--accent-rgb', `${R}, ${G}, ${B}`);
+  r.setProperty('--accent-soft', `rgba(${R}, ${G}, ${B}, .14)`); r.setProperty('--accent-line', `rgba(${R}, ${G}, ${B}, .45)`);
+  // на светлом акценте белый текст не читается
+  r.setProperty('--accent-ink', (R * 299 + G * 587 + B * 114) / 1000 > 175 ? '#111' : '#fff');
+  r.setProperty('--rk', t.radius);
+  r.setProperty('--stage-dim', (t.dim / 100).toFixed(2));
+  document.documentElement.style.fontFamily = (FONTS[t.font] || FONTS.inter)[1];
+  document.body.classList.toggle('calm', t.motion === 'calm');
+  document.body.classList.toggle('still', t.motion === 'off');
+  document.body.classList.toggle('sb-compact', t.sidebar === 'compact');
+  document.body.classList.toggle('no-glow', !t.glow);
+  api.call('ui:zoom', t.zoom).catch(() => {});
+  setSnow(t.snow);
+  requestAnimationFrame(() => { moveSbInd(); moveInk(); });
+}
+async function saveTheme(patch) {
+  const t = { ...theme(), ...patch };
+  S.settings.theme = t; applyTheme(t);
+  clearTimeout(saveTheme.t);
+  saveTheme.t = setTimeout(() => api.call('settings:set', { theme: t }).then(r => { S.settings = r; }), 300);
+}
+
+function renderThemePage() {
+  const t = theme(), box = $('#themePage');
+  const seg = (key, opts) => `<div class="seg" data-key="${key}">${opts.map(([v, n]) => `<button data-v="${v}" class="${String(t[key]) === String(v) ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  box.innerHTML = `
+    <div class="th-head"><div><h2>Оформление</h2><div class="hint-text">Всё меняется сразу, без перезапуска.</div></div><button class="btn" id="thReset"><i class="ic ic-refresh"></i>Как было</button></div>
+    <div class="th-grid">
+      <section class="card th-card th-wide"><b>Тема</b>
+        <div class="th-bases">${Object.entries(THEMES).map(([k, v]) => `<button class="th-base ${t.base === k ? 'on' : ''}" data-base="${k}" style="--b0:${v.c[0]};--b1:${v.c[1]};--b2:${v.c[3]};--b3:${v.c[5]}"><span class="th-prev"><i></i><i></i><i></i></span><b>${v.name}</b></button>`).join('')}</div>
+      </section>
+      <section class="card th-card"><b>Цвет акцента</b>
+        <div class="th-acc">${ACCENTS.map(a => `<button data-acc="${a}" class="${t.accent === a ? 'on' : ''}" style="--c:${a}"></button>`).join('')}<label class="th-custom" title="Свой цвет" style="--c:${t.accent}"><input type="color" id="thColor" value="${t.accent}"><i class="ic ic-brush"></i></label></div>
+        <label class="chk"><input type="checkbox" id="thGlow" ${t.glow ? 'checked' : ''}> Свечение у кнопок</label>
+      </section>
+      <section class="card th-card"><b>Шрифт</b>
+        <div class="th-fonts">${Object.entries(FONTS).map(([k, [n, f]]) => `<button data-font="${k}" class="${t.font === k ? 'on' : ''}" style="font-family:${f.replace(/"/g, '&quot;')}"><b>Аа</b><small>${n}</small></button>`).join('')}</div>
+      </section>
+      <section class="card th-card"><b>Скругление углов</b>
+        <div class="th-row"><input type="range" id="thRadius" min="0" max="1.6" step="0.1" value="${t.radius}"><span class="th-val" id="thRadiusV"></span></div>
+        <div class="th-radius-demo"><i></i><i></i><i></i></div>
+      </section>
+      <section class="card th-card"><b>Размер интерфейса</b>
+        <div class="th-row"><input type="range" id="thZoom" min="0.8" max="1.3" step="0.05" value="${t.zoom}"><span class="th-val" id="thZoomV"></span></div>
+        <div class="hint-text">Удобно на больших мониторах или маленьком ноутбуке.</div>
+      </section>
+      <section class="card th-card"><b>Анимации</b>${seg('motion', [['full', 'Все'], ['calm', 'Спокойные'], ['off', 'Выключены']])}<div class="hint-text">«Выключены» экономят ресурсы на слабом ПК.</div></section>
+      <section class="card th-card"><b>Боковое меню</b>${seg('sidebar', [['full', 'С подписями'], ['compact', 'Только иконки']])}</section>
+      <section class="card th-card th-wide"><b>Фон главной</b>
+        <div class="th-bg">
+          <button data-bg="default"><i class="ic ic-image"></i><span>Обои Deep Freeze</span></button>
+          <button data-bg="image"><i class="ic ic-upload"></i><span>Своя картинка или GIF</span></button>
+          <button data-bg="video"><i class="ic ic-play"></i><span>Своё видео (живые обои)</span></button>
+        </div>
+        <div class="th-row"><span class="th-lbl">Затемнение</span><input type="range" id="thDim" min="0" max="80" step="5" value="${t.dim}"><span class="th-val" id="thDimV"></span></div>
+        <label class="chk"><input type="checkbox" id="thSnow" ${t.snow ? 'checked' : ''}> Падающий снег на главной</label>
+      </section>
+    </div>`;
+  const vals = () => { $('#thRadiusV').textContent = Math.round(theme().radius * 100) + '%'; $('#thZoomV').textContent = Math.round(theme().zoom * 100) + '%'; $('#thDimV').textContent = theme().dim + '%'; };
+  vals();
+  box.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.base) { saveTheme({ base: b.dataset.base }); $$('.th-base', box).forEach(x => x.classList.toggle('on', x === b)); }
+    if (b.dataset.acc) { saveTheme({ accent: b.dataset.acc }); $$('[data-acc]', box).forEach(x => x.classList.toggle('on', x === b)); }
+    if (b.dataset.font) { saveTheme({ font: b.dataset.font }); $$('[data-font]', box).forEach(x => x.classList.toggle('on', x === b)); }
+    const segEl = b.closest('.seg[data-key]');
+    if (segEl && b.dataset.v) { saveTheme({ [segEl.dataset.key]: b.dataset.v }); $$('button', segEl).forEach(x => x.classList.toggle('on', x === b)); }
+    if (b.dataset.bg) {
+      try {
+        if (b.dataset.bg === 'default') await api.call('wall:reset');
+        else if (!await api.call('wall:pick', b.dataset.bg)) return;
+        $('#stageBg').dataset.src = ''; toast('Фон главной обновлён');
+      } catch (er) { toast(er.message, true); }
+    }
+    if (b.id === 'thReset') { await api.call('wall:reset').catch(() => {}); $('#stageBg').dataset.src = ''; S.settings.theme = { ...THEME_DEFAULT }; await api.call('settings:set', { theme: S.settings.theme }); applyTheme(); renderThemePage(); }
+  };
+  $('#thColor').oninput = e => { $$('[data-acc]', box).forEach(x => x.classList.remove('on')); e.target.parentElement.style.setProperty('--c', e.target.value); saveTheme({ accent: e.target.value }); };
+  $('#thGlow').onchange = e => saveTheme({ glow: e.target.checked });
+  $('#thSnow').onchange = e => saveTheme({ snow: e.target.checked });
+  $('#thRadius').oninput = e => { saveTheme({ radius: +e.target.value }); vals(); };
+  $('#thZoom').onchange = e => { saveTheme({ zoom: +e.target.value }); vals(); };
+  $('#thZoom').oninput = () => { $('#thZoomV').textContent = Math.round(+$('#thZoom').value * 100) + '%'; };
+  $('#thDim').oninput = e => { saveTheme({ dim: +e.target.value }); vals(); };
+}
+
+// снег на главной: лёгкий canvas, рисуется только когда главная на экране
+const SNOW = { on: false, raf: 0, flakes: [] };
+function setSnow(on) {
+  SNOW.on = on;
+  let cv = $('#snow');
+  if (!on) { if (cv) cv.remove(); cancelAnimationFrame(SNOW.raf); return; }
+  if (!cv) { cv = document.createElement('canvas'); cv.id = 'snow'; $('#stage')?.appendChild(cv); }
+  if (!cv.isConnected) return;
+  const g = cv.getContext('2d');
+  const size = () => { cv.width = cv.clientWidth; cv.height = cv.clientHeight; };
+  size(); new ResizeObserver(size).observe(cv);
+  SNOW.flakes = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), r: 0.6 + Math.random() * 2.2, s: 0.15 + Math.random() * 0.5, w: Math.random() * 6.28 }));
+  let last = performance.now();
+  const tick = now => {
+    SNOW.raf = requestAnimationFrame(tick);
+    if (NAV.page !== 'home' || document.body.classList.contains('idle')) { last = now; return; }
+    const dt = Math.min(50, now - last) / 16.7; last = now;
+    g.clearRect(0, 0, cv.width, cv.height);
+    g.fillStyle = 'rgba(255,255,255,.85)';
+    for (const f of SNOW.flakes) {
+      f.y += f.s * dt / cv.height * 2.2; f.w += 0.02 * dt; f.x += Math.sin(f.w) * 0.0004 * dt;
+      if (f.y > 1.02) { f.y = -0.02; f.x = Math.random(); }
+      g.globalAlpha = 0.35 + f.r / 4;
+      g.beginPath(); g.arc(f.x * cv.width, f.y * cv.height, f.r, 0, 6.283); g.fill();
+    }
+  };
+  cancelAnimationFrame(SNOW.raf); SNOW.raf = requestAnimationFrame(tick);
+}
+
+
+// ---------- Свой сервер ----------
+const SRV2 = { state: { status: 'stopped' } };
+async function paneServer({ pane, alive }, i) {
+  SRV2.state = await api.call('server:state').catch(() => ({ status: 'stopped' }));
+  const set = await api.call('server:settings', i.id).catch(() => ({}));
+  const worlds = (await api.call('inst:files', i.id, 'saves').catch(() => [])).map(w => w.name);
+  if (!alive()) return;
+  const mine = SRV2.state.id === i.id;
+  pane.innerHTML = `
+    <div class="sv-card card" id="svCard"></div>
+    <div class="sv-grid">
+      <div class="card sv-set">
+        <b>Настройки сервера</b>
+        <div class="form-grid">
+          <span>Мир:</span><select id="svWorld"><option value="__keep">${set.hasWorld ? 'Мир сервера (как был)' : 'Новый мир'}</option>${worlds.map(w => `<option value="${esc(w)}">Копия: ${esc(w)}</option>`).join('')}</select>
+          <span>Игроков:</span><select id="svMax">${[2, 4, 6, 10, 20, 50].map(n => `<option ${n === (set.maxPlayers || 10) ? 'selected' : ''}>${n}</option>`).join('')}</select>
+          <span>Сложность:</span><select id="svDiff">${[['peaceful', 'Мирная'], ['easy', 'Лёгкая'], ['normal', 'Обычная'], ['hard', 'Сложная']].map(([v, n]) => `<option value="${v}" ${v === (set.difficulty || 'normal') ? 'selected' : ''}>${n}</option>`).join('')}</select>
+          <span>Память:</span><select id="svRam">${[2048, 3072, 4096, 6144, 8192].map(m => `<option value="${m}" ${m === 3072 ? 'selected' : ''}>${m / 1024} ГБ</option>`).join('')}</select>
+        </div>
+        <label class="chk"><input type="checkbox" id="svPvp" ${set.pvp !== false ? 'checked' : ''}> Игроки могут бить друг друга (PvP)</label>
+        <div class="hint-text">Моды «только для игрока» (Sodium, Iris, миникарты) на сервер не попадут, они ему не нужны. Сервер работает, пока открыт лаунчер и включён компьютер.</div>
+        <button class="btn" id="svFolder"><i class="ic ic-folder"></i>Папка сервера</button>
+      </div>
+      <div class="card sv-con">
+        <div class="sv-con-h"><b>Консоль</b><span class="muted" id="svPlayers"></span></div>
+        <div class="console" id="svLog"></div>
+        <div class="sv-cmd"><input type="text" id="svCmd" placeholder="Команда сервера, например: op ${esc(S.settings.username || 'Player')}" spellcheck="false"><button class="btn" id="svSend">Отправить</button></div>
+      </div>
+    </div>`;
+  const logBox = $('#svLog', pane);
+  (mine ? await api.call('server:log', i.id) : []).forEach(l => logBox.insertAdjacentHTML('beforeend', fmtLog(l)));
+  logBox.scrollTop = logBox.scrollHeight;
+  SRV2.paneFor = i.id;
+  drawServerCard(i);
+  $('#svFolder', pane).onclick = () => api.call('server:open', i.id);
+  const sendCmd = () => { const v = $('#svCmd', pane).value.trim(); if (v) { api.call('server:cmd', v); $('#svCmd', pane).value = ''; } };
+  $('#svSend', pane).onclick = sendCmd;
+  $('#svCmd', pane).onkeydown = e => { if (e.key === 'Enter') sendCmd(); };
+}
+function drawServerCard(i) {
+  const box = $('#svCard'); if (!box) return;
+  const st = SRV2.state, mine = st.id === i.id, other = st.running && !mine;
+  const s = mine ? st.status : 'stopped';
+  const label = { stopped: 'Сервер выключен', preparing: 'Готовлю сервер…', starting: 'Сервер запускается…', running: 'Сервер работает', stopping: 'Сервер останавливается…' }[s] || s;
+  box.className = `sv-card card ${s}`;
+  box.innerHTML = `
+    <div class="sv-ico"><i class="ic ic-globe"></i></div>
+    <div class="grow"><b>${label}</b>
+      <div class="hint-text">${other ? 'Сейчас работает сервер другой сборки. Останови его, чтобы запустить этот.' : s === 'running' ? (st.addr ? 'Друзья заходят по адресу справа. Он уже виден твоим друзьям в лаунчере.' : 'Адрес в интернете появится через несколько секунд. По локальной сети можно зайти уже сейчас.') : 'Один клик, и друзья смогут зайти к тебе даже когда ты сам не играешь.'}</div>
+      ${mine && st.players?.length ? `<div class="sv-pl">${st.players.map(p => `<span class="pill">${esc(p)}</span>`).join('')}</div>` : ''}
+    </div>
+    ${mine && st.addr ? `<code class="hb-addr">${esc(st.addr)}</code><button class="btn" id="svCopy"><i class="ic ic-copy"></i>Адрес</button>` : ''}
+    ${mine && st.running ? `<button class="btn danger" id="svStop" ${s === 'stopping' ? 'disabled' : ''}><i class="ic ic-stop"></i>Остановить</button>` : `<button class="btn primary lg" id="svStart" ${other || s === 'preparing' ? 'disabled' : ''}><i class="ic ic-play"></i>Запустить сервер</button>`}`;
+  const start = $('#svStart', box);
+  if (start) start.onclick = async () => {
+    if (!localStorage.eulaOk) {
+      if (!await confirmBox('Чтобы запустить сервер Minecraft, нужно согласиться с лицензионным соглашением Mojang (EULA): aka.ms/MinecraftEULA. Согласен?', 'Согласен')) return;
+      localStorage.eulaOk = '1';
+    }
+    start.disabled = true;
+    try {
+      SRV2.state = await api.call('server:start', i.id, { world: $('#svWorld').value, maxPlayers: +$('#svMax').value, difficulty: $('#svDiff').value, pvp: $('#svPvp').checked, ram: +$('#svRam').value });
+      drawServerCard(i);
+    } catch (e) { toast(e.message, true); SRV2.state = await api.call('server:state'); drawServerCard(i); }
+  };
+  const stop = $('#svStop', box); if (stop) stop.onclick = async () => { SRV2.state = await api.call('server:stop'); drawServerCard(i); };
+  const cp = $('#svCopy', box); if (cp) cp.onclick = async () => { await api.call('clipboard:write', st.addr); toast('Адрес сервера скопирован'); };
+  const pl = $('#svPlayers'); if (pl) pl.textContent = mine && st.players?.length ? `онлайн: ${st.players.length}` : '';
+}
+api.on('server:event', ({ id, kind, data }) => {
+  if (kind === 'log') { const b = $('#svLog'); if (b && SRV2.paneFor === id) { const stick = b.scrollTop + b.clientHeight >= b.scrollHeight - 30; b.insertAdjacentHTML('beforeend', fmtLog(data)); if (b.children.length > 1500) b.firstChild.remove(); if (stick) b.scrollTop = b.scrollHeight; } }
+  if (kind === 'status') setStatus(data);
+  if (kind === 'state') {
+    const was = SRV2.state;
+    SRV2.state = data;
+    if (data.addr && data.addr !== was.addr) toast(`Сервер доступен по адресу ${data.addr}`);
+    const i = S.instances.find(x => x.id === (data.id || SRV2.paneFor));
+    if (i && NAV.page === 'instance' && NAV.arg?.id === i.id && NAV.arg.tab === 'server') drawServerCard(i);
+  }
+});
+
+
+// ---------- Проверка модов перед запуском ----------
+function modIssues(i, issues) {
+  return new Promise(res => {
+    const fixable = issues.some(x => ['dup', 'loader', 'broken', 'missing'].includes(x.type));
+    const ico = { dup: 'copy', loader: 'box', broken: 'x', missing: 'download', breaks: 'x', known: 'x' };
+    const m = dialog({
+      title: 'Проблемы с модами',
+      body: `<div class="mi-lead">Нашёл то, из-за чего «${esc(i.name)}» может не запуститься или вылететь:</div>
+        <div class="mi-list">${issues.map(x => `<div class="mi-row ${x.type}"><i class="ic ic-${ico[x.type] || 'x'}"></i><span>${esc(x.text)}</span></div>`).join('')}</div>
+        ${fixable ? '<div class="hint-text">«Исправить» отключит лишние копии и моды не для этого загрузчика (файлы останутся, их можно включить на вкладке «Моды») и поставит недостающие моды.</div>' : ''}`,
+      footer: `<button class="btn" data-n>Отмена</button><span class="grow"></span><button class="btn" data-run>Запустить так</button>${fixable ? '<button class="btn ok" data-fix><i class="ic ic-check"></i>Исправить и запустить</button>' : ''}`,
+      onClose: () => res(false),
+    });
+    $('[data-n]', m.root).onclick = () => m.close();
+    $('[data-run]', m.root).onclick = () => { m.root.remove(); res(true); };
+    const fx = $('[data-fix]', m.root);
+    if (fx) fx.onclick = async () => {
+      fx.disabled = true; fx.textContent = 'Исправляю…';
+      try { const done = await api.call('mods:fix', i.id, issues); toast('Готово: ' + done.join(', ')); loadInstances(); }
+      catch (e) { toast(e.message, true); }
+      m.root.remove(); res(true);
+    };
+  });
+}
+
+// ---------- Обновление модпака ----------
+function packUpdateBox(box, i, u) {
+  box.innerHTML = `<div class="pu-box card"><i class="ic ic-refresh"></i><div class="grow"><b>Вышла новая версия модпака: ${esc(u.version)}</b><span class="hint-text">Сейчас ${esc(i.pack?.version || 'старая версия')}. Миры, настройки и моды, которые ты поставил сам, останутся.</span></div>
+    ${u.changelog ? '<button class="btn" data-cl>Что нового</button>' : ''}<button class="btn primary" data-up>Обновить</button></div>`;
+  const cl = $('[data-cl]', box);
+  if (cl) cl.onclick = () => dialog({ title: `${i.name} ${u.version}`, body: `<div class="pu-log">${esc(u.changelog)}</div>`, wide: true });
+  $('[data-up]', box).onclick = async e => {
+    if (i.running) return toast('Сначала закрой игру', true);
+    e.currentTarget.disabled = true;
+    setStatus(`Обновляю «${i.name}»…`);
+    try {
+      const r = await api.call('pack:update', i.id, u.versionId);
+      toast(`Модпак обновлён до ${r.version}.${r.kept ? ` Твои моды (${r.kept}) остались.` : ''} Старые моды сохранены рядом со сборкой.`);
+      box.innerHTML = '';
+      setStatus('Готово'); progress(null); loadInstances();
+    } catch (err) { toast('Не получилось обновить: ' + err.message, true); setStatus('Ошибка обновления'); progress(null); e.currentTarget.disabled = false; }
+  };
+}
+
+// ---------- Импорт из других лаунчеров ----------
+async function openImport() {
+  setStatus('Ищу сборки других лаунчеров…');
+  let list = [];
+  try { list = await api.call('import:scan'); } catch (e) { return toast(e.message, true); } finally { setStatus('Готово'); }
+  const title = 'Перенести сборки из других лаунчеров';
+  if (!list.length) return dialog({ title, body: '<div class="empty-mini">Не нашёл сборок обычного Minecraft, TLauncher или Prism на этом компьютере.</div>' });
+  const m = dialog({ title, wide: true, body: '' });
+  m.body.innerHTML = `<div class="hint-text" style="margin-bottom:10px">Сборка переносится целиком: моды, ресурспаки, шейдеры, конфиги и настройки. Оригинал не трогается.</div>
+    <label class="chk" style="margin-bottom:10px"><input type="checkbox" id="imWorlds" checked> Перенести и миры</label>
+    <div class="im-list">${list.map((x, n) => `<div class="im-row"><div class="grow"><b>${esc(x.name)}</b><span class="muted">${esc(x.source)} · ${esc(x.mcVersion)} · ${LOADER_NAME[x.loader] || x.loader}${x.mods ? ` · модов: ${x.mods}` : ''}${x.worlds ? ` · миров: ${x.worlds}` : ''}${x.shared ? ' · общая папка .minecraft' : ''}</span></div>
+      <button class="btn ${x.done ? '' : 'primary'}" data-im="${n}" ${x.done ? 'disabled' : ''}>${x.done ? 'Уже перенесена' : 'Перенести'}</button></div>`).join('')}</div>`;
+  m.body.onclick = async e => {
+    const b = e.target.closest('[data-im]'); if (!b) return;
+    b.disabled = true; b.textContent = 'Переношу…';
+    try { const inst = await api.call('import:run', list[+b.dataset.im], { worlds: $('#imWorlds', m.root).checked }); b.textContent = 'Готово'; toast(`«${inst.name}» перенесена`); loadInstances(); }
+    catch (err) { b.disabled = false; b.textContent = 'Перенести'; toast(err.message, true); }
+  };
+}
+
+// ---------- Запись моментов ----------
+const CLIP = { on: false, len: 60, recs: [], stream: null, timer: null };
+async function clipsStart() {
+  if (CLIP.stream) return;
+  try {
+    const src = await api.call('clips:source');
+    if (!src) return;
+    CLIP.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: src, maxFrameRate: 60, maxWidth: 1920, maxHeight: 1080 } } });
+  } catch { CLIP.stream = null; return; }
+  const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  // два рекордера по очереди со сдвигом: всегда есть запись длиной от половины до полной длины
+  const mk = () => {
+    const r = { chunks: [], t: Date.now(), rec: new MediaRecorder(CLIP.stream, { mimeType: mime, videoBitsPerSecond: 8e6 }) };
+    r.rec.ondataavailable = e => e.data.size && r.chunks.push(e.data);
+    r.rec.start(1000);
+    return r;
+  };
+  const half = CLIP.len * 500;
+  CLIP.recs = [mk()];
+  setTimeout(() => { if (CLIP.stream) CLIP.recs.push(mk()); }, half);
+  CLIP.timer = setInterval(() => {
+    // перезапускаем самый старый, чтобы файл не рос бесконечно
+    const old = CLIP.recs.find(r => Date.now() - r.t >= CLIP.len * 1000);
+    if (!old) return;
+    try { old.rec.stop(); } catch {}
+    CLIP.recs = CLIP.recs.filter(r => r !== old);
+    CLIP.recs.push(mk());
+  }, 1000);
+}
+function clipsStop() {
+  clearInterval(CLIP.timer); CLIP.timer = null;
+  CLIP.recs.forEach(r => { try { r.rec.stop(); } catch {} }); CLIP.recs = [];
+  CLIP.stream?.getTracks().forEach(t => t.stop()); CLIP.stream = null;
+}
+async function clipsSave() {
+  if (!CLIP.recs.length) return;
+  const r = CLIP.recs.slice().sort((a, b) => a.t - b.t)[0];
+  const done = new Promise(res => { r.rec.onstop = res; });
+  r.rec.stop();
+  CLIP.recs = CLIP.recs.filter(x => x !== r);
+  if (CLIP.stream) { const mime = r.rec.mimeType; const n = { chunks: [], t: Date.now(), rec: new MediaRecorder(CLIP.stream, { mimeType: mime, videoBitsPerSecond: 8e6 }) }; n.rec.ondataavailable = e => e.data.size && n.chunks.push(e.data); n.rec.start(1000); CLIP.recs.push(n); }
+  await done;
+  const blob = new Blob(r.chunks, { type: 'video/webm' });
+  const f = await api.call('clips:write', await blob.arrayBuffer(), 'webm');
+  toast(`Момент сохранён (${Math.round((Date.now() - r.t) / 1000)} с)`);
+  return f;
+}
+api.on('clips:state', st => { CLIP.on = st.on; CLIP.len = st.len || 60; st.on ? clipsStart() : clipsStop(); });
+api.on('clips:save', () => clipsSave().catch(e => toast('Не удалось сохранить момент: ' + e.message, true)));
+
+async function openClips() {
+  const list = await api.call('clips:list').catch(() => []);
+  const m = dialog({ title: 'Моменты', wide: list.length > 0, body: list.length ? `<div class="clip-grid">${list.map((c, n) => `<div class="clip"><video src="${esc(c.url)}" preload="metadata" muted></video><div class="clip-b"><span>${esc(c.name.replace(/\.\w+$/, ''))}</span><button class="btn sm" data-rv="${n}" title="Показать в папке"><i class="ic ic-folder"></i></button><button class="btn sm" data-dl="${n}" title="Удалить"><i class="ic ic-trash"></i></button></div></div>`).join('')}</div>`
+    : `<div class="empty-mini">Здесь будут твои моменты. Включи «Запись моментов» в настройках и нажми ${esc(S.settings.clipKey || 'F8')} в игре, когда случится что-то крутое.</div>`,
+    footer: `<button class="btn" data-open><i class="ic ic-folder"></i>Открыть папку</button><span class="grow"></span>` });
+  $('[data-open]', m.root).onclick = () => api.call('clips:reveal', null);
+  m.body.onclick = async e => {
+    const v = e.target.closest('video'); if (v) { v.controls = true; v.muted = false; v.paused ? v.play() : v.pause(); return; }
+    const rv = e.target.closest('[data-rv]'); if (rv) return api.call('clips:reveal', list[+rv.dataset.rv].path);
+    const dl = e.target.closest('[data-dl]'); if (dl && await confirmBox('Удалить этот момент?')) { await api.call('clips:delete', list[+dl.dataset.dl].path); dl.closest('.clip').remove(); }
+  };
+}
+
+// ---------- «Мой год в Minecraft» ----------
+async function openYear() {
+  const st = await api.call('stats:get').catch(() => null);
+  const year = new Date().getFullYear();
+  const sess = (st?.sessions || []).filter(x => new Date(x.start).getFullYear() === year);
+  const total = sess.reduce((a, x) => a + (x.end - x.start), 0) || S.instances.reduce((a, i) => a + (i.playTime || 0), 0);
+  const per = {};
+  sess.forEach(x => { per[x.name] = (per[x.name] || 0) + (x.end - x.start); });
+  const top = Object.entries(per).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  if (!top.length) S.instances.slice().sort((a, b) => (b.playTime || 0) - (a.playTime || 0)).slice(0, 3).forEach(i => i.playTime && top.push([i.name, i.playTime]));
+  const days = new Set(sess.map(x => new Date(x.start).toDateString())).size;
+  const byMonth = Array(12).fill(0); sess.forEach(x => { byMonth[new Date(x.start).getMonth()] += x.end - x.start; });
+  const bestM = byMonth.indexOf(Math.max(...byMonth));
+  const longest = sess.reduce((a, x) => Math.max(a, x.end - x.start), 0);
+  const mods = S.instances.reduce((a, i) => a + modsCount(i), 0);
+  const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+
+  const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const css = getComputedStyle(document.body);
+  const acc = css.getPropertyValue('--accent').trim() || '#2ea84a', bg = css.getPropertyValue('--bg').trim() || '#101113';
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const gr = g.createRadialGradient(W * 0.85, 0, 50, W * 0.85, 0, 900); gr.addColorStop(0, acc + '66'); gr.addColorStop(1, 'transparent'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const gr2 = g.createRadialGradient(0, H, 50, 0, H, 800); gr2.addColorStop(0, acc + '33'); gr2.addColorStop(1, 'transparent'); g.fillStyle = gr2; g.fillRect(0, 0, W, H);
+  const font = (w, sz) => `${w} ${sz}px Inter, "Segoe UI", sans-serif`;
+  g.fillStyle = 'rgba(255,255,255,.6)'; g.font = font(600, 34); g.fillText('OneLauncher', 80, 120);
+  g.fillStyle = '#fff'; g.font = font(800, 92); g.fillText('Мой год', 80, 250); g.fillText(`в Minecraft ${year}`, 80, 350);
+  if (HEAD.url) { try { const im = new Image(); im.src = HEAD.url; await im.decode(); g.imageSmoothingEnabled = false; g.save(); g.beginPath(); g.roundRect(W - 230, 170, 150, 150, 28); g.clip(); g.drawImage(im, W - 230, 170, 150, 150); g.restore(); g.imageSmoothingEnabled = true; } catch {} }
+  g.fillStyle = 'rgba(255,255,255,.7)'; g.font = font(500, 36); g.fillText(S.settings.username || 'Player', 80, 420);
+  const hours = Math.round(total / 3600000);
+  g.fillStyle = acc; g.font = font(800, 220); g.fillText(String(hours), 74, 660);
+  const hw = g.measureText(String(hours)).width;
+  g.fillStyle = '#fff'; g.font = font(700, 54); g.fillText(hours % 10 === 1 && hours % 100 !== 11 ? 'час' : hours % 10 >= 2 && hours % 10 <= 4 && (hours % 100 < 10 || hours % 100 >= 20) ? 'часа' : 'часов', 100 + hw, 590);
+  g.fillStyle = 'rgba(255,255,255,.6)'; g.font = font(500, 34); g.fillText('в игре', 100 + hw, 640);
+  const cards = [[days ? `${days}` : '—', 'дней в игре'], [longest ? fmtTime(longest) : '—', 'самая долгая игра'], [byMonth[bestM] ? MONTHS[bestM] : '—', 'самый игровой месяц'], [String(mods), 'модов во всех сборках']];
+  cards.forEach(([v, l], n) => {
+    const x = 80 + (n % 2) * 470, y = 720 + Math.floor(n / 2) * 170;
+    g.fillStyle = 'rgba(255,255,255,.06)'; g.beginPath(); g.roundRect(x, y, 450, 150, 26); g.fill();
+    g.fillStyle = '#fff'; g.font = font(750, 52); g.fillText(v, x + 32, y + 78);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.font = font(500, 28); g.fillText(l, x + 32, y + 120);
+  });
+  g.fillStyle = '#fff'; g.font = font(700, 40); g.fillText('Любимые сборки', 80, 1110);
+  top.forEach(([n, t], k) => {
+    g.fillStyle = k ? 'rgba(255,255,255,.75)' : acc; g.font = font(650, 36);
+    const name = n.length > 30 ? n.slice(0, 29) + '…' : n;
+    g.fillText(`${k + 1}. ${name}`, 80, 1170 + k * 54);
+    g.fillStyle = 'rgba(255,255,255,.5)'; g.font = font(500, 30); const tw = g.measureText(fmtTime(t)).width; g.fillText(fmtTime(t), W - 80 - tw, 1170 + k * 54);
+  });
+  if (!top.length) { g.fillStyle = 'rgba(255,255,255,.5)'; g.font = font(500, 32); g.fillText('Ещё впереди', 80, 1170); }
+
+  const url = c.toDataURL('image/png');
+  const m = dialog({ title: `Мой год в Minecraft ${year}`, body: `<img class="year-img" src="${url}" alt="">`, footer: `<span class="grow"></span><button class="btn" data-copy><i class="ic ic-copy"></i>Копировать</button><button class="btn ok" data-save><i class="ic ic-download"></i>Сохранить</button>` });
+  $('[data-copy]', m.root).onclick = async () => { await api.call('clipboard:image', url).then(() => toast('Картинка скопирована: вставь её другу в чат')).catch(e => toast(e.message, true)); };
+  $('[data-save]', m.root).onclick = async () => { const f = await api.call('file:saveImage', url, `Мой год в Minecraft ${year}.png`).catch(e => toast(e.message, true)); if (f) toast('Сохранено'); };
+}

@@ -196,9 +196,19 @@ async function launch(id, extra = {}) {
   if (!extra.safe) { try { if (fs.existsSync(logFile)) fs.renameSync(logFile, path.join(LOGS, `${id}.prev.log`)); } catch {} }
   const logOut = fs.createWriteStream(logFile, { flags: 'a' });
   const t0 = Date.now();
+  // логи игры отправляем в окно пачками раз в 250 мс: моды пишут тысячи строк, и по одной они забивали лаунчер
+  let logBuf = [], logTimer = null;
+  const flushLog = () => { logTimer = null; if (logBuf.length) { const d = logBuf.join('\n'); logBuf = []; send('launch:event', { id, kind: 'log', data: d }); } };
   const ev = (kind, data) => {
+    if (kind === 'log') {
+      const t = String(data);
+      try { logOut.write(t.replace(/\n?$/, '\n')); } catch {}
+      logBuf.push(t);
+      if (!logTimer) logTimer = setTimeout(flushLog, 250);
+      return;
+    }
+    flushLog();
     send('launch:event', { id, kind, data });
-    if (kind === 'log') { try { logOut.write(String(data).replace(/\n?$/, '\n')); } catch {} }
   };
   const step = text => { const line = `[OneLauncher +${((Date.now() - t0) / 1000).toFixed(1)}с] ${text}`; ev('log', line); };
   const stepStatus = text => { ev('status', text); step(text); };
@@ -313,16 +323,13 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
   step(`Java запущена (процесс ${proc.pid}), жду окно игры…`);
   ev('status', 'Игра загружается…');
   // игре чуть больше приоритета процессора, чем фоновым программам
-  try { require('os').setPriority(proc.pid, require('os').constants.priority.PRIORITY_ABOVE_NORMAL); } catch {}
   ev('started', null);
   discord.setActivity({ details: inst.name, state: `Minecraft ${inst.mcVersion}${inst.loader !== 'vanilla' ? ' · ' + ({ fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' })[inst.loader] : ''}`, start: started });
   clipsOn(true);
   const packInfo = { n: inst.name, v: inst.mcVersion, l: inst.loader };
   friends.publish({ st: 'playing', pack: packInfo, addr: null, code: null });
   send('perf:game', true);
-  launcherPriority(true);
-  // освобождаем память лаунчера под игру
-  setTimeout(() => { try { win?.webContents.session.clearCache(); } catch {} }, 5000);
+
   if (s.closeOnLaunch) win?.minimize();
 
   proc.on('close', code => {
@@ -352,7 +359,6 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
     }
     ev('closed', { code, reason: why || EXIT_CODES[code] || null, crash: info });
     send('perf:game', running.size > 0);
-    if (!running.size) launcherPriority(false);
     if (!running.size) { discord.setActivity(null); clipsOn(false); }
     if (s.closeOnLaunch) win?.restore();
   });
@@ -400,12 +406,6 @@ async function gpuName() {
   if (gpuCache !== null) return gpuCache;
   try { const g = await app.getGPUInfo('basic'); const d = (g.gpuDevice || []).find(x => x.active) || (g.gpuDevice || [])[0]; gpuCache = d?.deviceString || g.auxAttributes?.glRenderer || ''; } catch { gpuCache = ''; }
   return gpuCache;
-}
-// Пока идёт игра, лаунчер уступает процессор: его процессы получают низкий приоритет
-function launcherPriority(low) {
-  const os = require('os');
-  const pr = low ? os.constants.priority.PRIORITY_BELOW_NORMAL : os.constants.priority.PRIORITY_NORMAL;
-  try { for (const m of app.getAppMetrics()) { try { os.setPriority(m.pid, pr); } catch {} } } catch {}
 }
 
 const EXIT_CODES = {

@@ -1,9 +1,9 @@
 {
-  "version": "3.1.0",
+  "version": "3.2.0",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "8d2c6558e1f62bc30c5a866c551960d3bf4d03737c5b9cfb12cb32943d3d44c5",
+  "sha256": "8aa1ff3c0aa9cf62d0dbe24f416b7abac646205ac6756b9ab3b40c08fc61effc",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Обои Deep Freeze и свой фон, без ленты новостей, новые скины с редакторами из интернета, плавнее интерфейс"
+  "notes": "Исправления: установка модпаков, кнопки, версии, скины без мода, общие миры и моды, меньше фризов в игре"
 }

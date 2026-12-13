@@ -106,7 +106,11 @@
       chips = [...(p.loaders || []).filter(l => LOADER_TAGS[l]).map(l => `<em class="lt ${l}">${LOADER_TAGS[l]}</em>`), ...(p.categories || []).filter(c => !LOADER_TAGS[c]).slice(0, 4).map(c => `<em>${esc(c)}</em>`)];
       const links = [['Сайт', url], ['Баги', p.issues_url], ['Вики', p.wiki_url], ['Исходники', p.source_url], ['Discord', p.discord_url]].filter(x => x[1]);
       chips.push(...links.map(([n, u]) => `<a class="pd-link" href="${esc(u)}">${n}</a>`));
-      versions = vs.map(v => ({ id: v.id, label: `${v.version_number}${v.version_type !== 'release' ? ' (' + v.version_type + ')' : ''} · MC ${v.game_versions.slice(-2).join(', ')} · ${v.loaders.join('/')}` }));
+      // сначала релизы, альфы и беты ниже; группируем по версии Minecraft
+      const TYPE = { alpha: 'альфа', beta: 'бета' };
+      const LN = { fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
+      versions = vs.map(v => ({ id: v.id, type: v.version_type, mc: v.game_versions[v.game_versions.length - 1] || '', label: `${v.version_number}${TYPE[v.version_type] ? ' · ' + TYPE[v.version_type] : ''} · ${v.loaders.map(l => LN[l] || l).join(', ')}`, date: v.date_published }));
+      versions.sort((a, b) => (a.type === 'release' ? 0 : 1) - (b.type === 'release' ? 0 : 1) || String(b.date).localeCompare(String(a.date)));
       verRows = vs.slice(0, 60).map(v => `<tr><td><b>${esc(v.version_number)}</b>${v.version_type !== 'release' ? ` <em class="vt ${v.version_type}">${v.version_type}</em>` : ''}</td><td>${esc(v.game_versions.slice(-3).join(', '))}</td><td>${esc(v.loaders.join(', '))}</td><td><small>${fmtDate(v.date_published)}</small></td><td><small>${fmtNum(v.downloads)}</small></td></tr>`);
     } else {
       body = await api.call('cf:desc', h.id).catch(() => esc(h.description));
@@ -141,7 +145,11 @@
       box.querySelectorAll('.pd-tabs button').forEach(x => x.classList.toggle('on', x === b));
       box.querySelectorAll('.pd-pane').forEach(x => { x.hidden = x.dataset.p !== b.dataset.t; });
     });
-    box.querySelectorAll('.pd-gal img').forEach(img => img.onclick = () => lightbox(gallery, +img.dataset.i));
+    box.querySelectorAll('.pd-gal img').forEach(img => {
+      img.onclick = () => lightbox(gallery, +img.dataset.i);
+      // одна повторная попытка, потом прячем битую картинку
+      img.onerror = () => { if (!img.dataset.retry) { img.dataset.retry = 1; setTimeout(() => { img.src = img.src + (img.src.includes('&r=') ? '' : '&r=1'); }, 800); } else img.classList.add('broken'); };
+    });
     const bimg = box.querySelector('.pd-banner'); if (bimg) bimg.onclick = () => lightbox(gallery, 0);
     box.scrollTop = 0;
     return versions;
@@ -207,7 +215,7 @@
           const more = document.createElement('div'); more.className = 'pitem more'; more.textContent = 'Загрузить ещё';
           more.onclick = () => run(false); list.appendChild(more);
         }
-        if (reset && st.items[0]) select(st.items[0], list.querySelector('.pitem'));
+        if (reset && !st.sel) desc.innerHTML = `<div class="empty pick-hint"><b>Выбери ${opts.type === 'modpack' ? 'модпак' : 'проект'} в списке</b>Тут появится описание, галерея и версии.</div>`;
       } catch (e) {
         if (req !== st.reqId) return;
         if (e.message === 'NO_KEY') { list.innerHTML = ''; desc.innerHTML = '<div class="pd-pane">' + (opts.noKeyHtml || '<b>Нужен ключ CurseForge API</b>') + '</div>'; opts.onNoKey && opts.onNoKey(desc); return; }
@@ -242,7 +250,12 @@
         const vs = await renderProjectDetails(desc, h, { provider: opts.provider, filter: opts.type === 'modpack' ? {} : f, isCurrent: () => st.sel?.id === myId });
         if (st.sel?.id !== myId) return;
         st.versions = vs;
-        verSel.innerHTML = vs.length ? vs.map(v => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('') : '<option value="">Нет подходящих версий</option>';
+        if (vs.length && vs[0].mc !== undefined) {
+          const groups = new Map();
+          for (const v of vs) { if (!groups.has(v.mc)) groups.set(v.mc, []); groups.get(v.mc).push(v); }
+          verSel.innerHTML = [...groups].map(([mc, arr]) => `<optgroup label="Minecraft ${esc(mc)}">${arr.map(v => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('')}</optgroup>`).join('');
+          verSel.value = vs[0].id;
+        } else verSel.innerHTML = vs.length ? vs.map(v => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('') : '<option value="">Нет подходящих версий</option>';
         verSel.disabled = !vs.length;
         if (actBtn) actBtn.disabled = !vs.length;
         opts.onSelect && opts.onSelect(selection());

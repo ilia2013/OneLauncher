@@ -15,6 +15,7 @@ const share = lazy('./share');
 const doctor = lazy('./doctor');
 const friends = require('./friends');
 const extras = require('./extras');
+const ygg = require('./yggdrasil');
 const lastStart = new Map(); // id -> время последнего запуска, чтобы найти свежий отчёт о краше
 
 // Пути и настройки
@@ -25,7 +26,7 @@ const TMP = path.join(ROOT, 'tmp');
 const SETTINGS_FILE = path.join(ROOT, 'settings.json');
 [ROOT, DATA, INSTANCES, TMP].forEach(d => fs.mkdirSync(d, { recursive: true }));
 
-const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5', autoFix: false };
+const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, fullscreen: false, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5', autoFix: false };
 const readJSON = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } };
 const writeJSON = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
 extras.init(ROOT, readJSON, writeJSON);
@@ -195,29 +196,35 @@ async function launch(id, extra = {}) {
     ev('status', 'Бэкап миров…');
     try { const n = await extras.autoBackup(id, path.join(gameDir(id), 'saves')); if (n) ev('status', `Сохранил копию миров: ${n}`); } catch {}
   }
-  // свой скин для офлайн-ника: CustomSkinLoader берёт его из папки LocalSkin
+  // свой скин без лицензии: authlib-injector + локальный сервер профилей (работает в любой версии, без модов)
+  const nick = (s.username || 'Player').trim();
+  const { Client, Authenticator } = require('minecraft-launcher-core');
+  let authorization = Authenticator.getAuth(nick);
+  const agentArgs = [];
   const skin = extras.skinGet();
-  if (skin && skin.inGame && inst.loader !== 'vanilla') {
+  if (skin && skin.inGame) {
     try {
-      const modsDir = path.join(gameDir(id), 'mods');
-      const has = fs.existsSync(modsDir) && fs.readdirSync(modsDir).some(f => /customskinloader/i.test(f));
-      if (!has) { ev('status', 'Ставлю мод для скина…'); await content.installProject(inst, gameDir(id), 'customskinloader', 'mod'); saveInst(inst); }
-      extras.skinApply(gameDir(id), (s.username || 'Player').trim());
-    } catch {}
+      ev('status', 'Подключаю скин…');
+      const jar = await ygg.ensureInjector(path.join(ROOT, 'tools'), require('./net'));
+      await ygg.start();
+      authorization = ygg.setPlayer(nick, extras.skinPath(), skin.model);
+      agentArgs.push(`-javaagent:${jar}=${ygg.apiRoot()}`, '-Dauthlibinjector.noShowServerName', '-Dauthlibinjector.disableHttpd');
+    } catch (e) { ev('log', `[OneLauncher] Скин не подключился: ${e.message}\n`); }
   }
 
   const ramMax = inst.ramMax || s.ramMax || autoRam();
-  const { Client, Authenticator } = require('minecraft-launcher-core');
   const client = new Client();
+  const javaMajor = vjson.javaVersion?.majorVersion || 8;
   const opts = {
-    authorization: Authenticator.getAuth((s.username || 'Player').trim()),
+    authorization,
     root: DATA,
     javaPath,
     version: { number: inst.mcVersion, type: vjson.type || 'release', ...(custom ? { custom } : {}) },
     ...(loaderInfo.forge ? { forge: loaderInfo.forge } : {}),
-    memory: { max: `${ramMax}M`, min: `${Math.min(ramMax, inst.ramMin || s.ramMin || 1024)}M` },
-    window: { width: s.width, height: s.height },
-    customArgs: (inst.jvmArgs || s.jvmArgs || FAST_JVM).split(/\s+/).filter(Boolean),
+    // одинаковые -Xms и -Xmx: Java не растягивает память во время игры, меньше подлагиваний
+    memory: { max: `${ramMax}M`, min: `${inst.ramMin || s.ramMin || ramMax}M` },
+    window: s.fullscreen ? { fullscreen: true } : { width: s.width, height: s.height },
+    customArgs: [...agentArgs, ...(inst.jvmArgs || s.jvmArgs || smartJvm(javaMajor, ramMax)).split(/\s+/).filter(Boolean)],
     // cwd = папка сборки: многие моды (FancyMenu и др.) пишут файлы по относительным путям
     overrides: { gameDirectory: gameDir(id), cwd: gameDir(id), maxSockets: 32, detached: false },
   };
@@ -245,6 +252,8 @@ async function launch(id, extra = {}) {
   const proc = await client.launch(opts);
   if (!proc) throw new Error('Не удалось запустить игру, подробности в консоли.');
   running.set(id, proc);
+  // игре чуть больше приоритета процессора, чем фоновым программам
+  try { require('os').setPriority(proc.pid, require('os').constants.priority.PRIORITY_ABOVE_NORMAL); } catch {}
   ev('started', null);
   const packInfo = { n: inst.name, v: inst.mcVersion, l: inst.loader };
   friends.publish({ st: 'playing', pack: packInfo, addr: null, code: null });
@@ -274,8 +283,13 @@ function autoRam() {
   const gb = require('os').totalmem() / 1073741824;
   return gb >= 31 ? 8192 : gb >= 15 ? 6144 : gb >= 7 ? 4096 : 2048;
 }
-// Проверенные флаги G1 для Minecraft: меньше фризов от сборщика мусора
-const FAST_JVM = '-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -XX:+ParallelRefProcEnabled -XX:+DisableExplicitGC -Dfile.encoding=UTF-8';
+// Флаги Java против фризов. Java 21+: поколенческий ZGC, паузы сборщика меньше миллисекунды.
+// Старые версии: настроенный G1 с короткими паузами.
+const FAST_JVM = '-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=40 -XX:G1HeapRegionSize=16M -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:+ParallelRefProcEnabled -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:+PerfDisableSharedMem -Dfile.encoding=UTF-8';
+function smartJvm(major, ram) {
+  if (major >= 21 && ram >= 4096) return `-XX:+UseZGC${major < 23 ? ' -XX:+ZGenerational' : ''} -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem -XX:+UseStringDeduplication -Dfile.encoding=UTF-8`;
+  return FAST_JVM;
+}
 
 const EXIT_CODES = {
   3221225477: 'Java аварийно завершилась (ошибка доступа к памяти, 0xC0000005)',
@@ -329,7 +343,41 @@ h('mc:loaderVersions', (loader, mc) => loaderVersions(loader, mc));
 h('inst:list', () => listInstances());
 h('inst:create', opts => createInstance(opts));
 h('inst:update', (id, patch) => { const i = { ...loadInst(id), ...patch, id }; saveInst(i); return i; });
-h('inst:delete', id => { if (running.has(id)) throw new Error('Сначала закрой игру'); fs.rmSync(instDir(id), { recursive: true, force: true }); return true; });
+// ===== Общие папки: одни миры, ресурспаки и шейдеры на несколько сборок =====
+// В сборке вместо папки ставится ссылка (junction) на общую папку. Моды общие только у сборок
+// с той же версией игры и загрузчиком: мод под другую версию всё равно не запустится.
+const SHARED = path.join(ROOT, 'shared');
+const SHAREABLE = ['saves', 'resourcepacks', 'shaderpacks', 'mods'];
+const sharedTarget = (inst, folder) => folder === 'mods' ? path.join(SHARED, 'mods', `${inst.loader}-${inst.mcVersion}`) : path.join(SHARED, folder);
+const isLink = p => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+function unlinkShared(id) { for (const f of SHAREABLE) { const p = path.join(gameDir(id), f); if (isLink(p)) fs.unlinkSync(p); } }
+h('inst:share', (id, folder, on) => {
+  if (!SHAREABLE.includes(folder)) throw new Error('Эту папку нельзя сделать общей');
+  if (running.has(id)) throw new Error('Закрой игру перед изменением');
+  const inst = loadInst(id);
+  if (folder === 'mods' && inst.loader === 'vanilla') throw new Error('В сборке без загрузчика модов нет модов');
+  const local = path.join(gameDir(id), folder), target = sharedTarget(inst, folder);
+  fs.mkdirSync(target, { recursive: true });
+  if (on && !isLink(local)) {
+    // переносим то, что уже есть, в общую папку; совпадающие имена не перезаписываем
+    if (fs.existsSync(local)) {
+      for (const f of fs.readdirSync(local)) {
+        let dst = path.join(target, f);
+        if (fs.existsSync(dst)) { const ext = path.extname(f); dst = path.join(target, `${path.basename(f, ext)} (${inst.name})${ext}`); }
+        if (!fs.existsSync(dst)) fs.cpSync(path.join(local, f), dst, { recursive: true });
+      }
+      fs.rmSync(local, { recursive: true, force: true });
+    }
+    fs.symlinkSync(target, local, 'junction');
+  } else if (!on && isLink(local)) {
+    fs.unlinkSync(local);
+    fs.cpSync(target, local, { recursive: true });
+  }
+  inst.shared = { ...(inst.shared || {}), [folder]: !!on };
+  saveInst(inst);
+  return inst.shared;
+});
+h('inst:delete', id => { if (running.has(id)) throw new Error('Сначала закрой игру'); unlinkShared(id); fs.rmSync(instDir(id), { recursive: true, force: true }); return true; });
 h('inst:copy', id => {
   const src = loadInst(id);
   const copy = createInstance({ ...src, name: src.name + ' (копия)' });
@@ -531,6 +579,7 @@ h('saves:official', () => extras.officialSaves());
 h('saves:import', (id, src) => extras.importSave(savesOf(id), src));
 
 // ===== Статистика =====
+h('sys:info', () => ({ totalMb: Math.round(require('os').totalmem() / 1048576), autoMb: autoRam() }));
 h('stats:get', () => ({ sessions: extras.sessions() }));
 
 h('friends:get', () => friends.snapshot());
@@ -623,7 +672,17 @@ h('inst:pickIcon', async id => {
 });
 
 // Каталог
-h('mr:search', params => content.search(params));
+// результаты поиска Modrinth держим 10 минут: страницы открываются мгновенно
+const searchCache = new Map();
+h('mr:search', async params => {
+  const key = JSON.stringify(params);
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.t < 600000) return hit.r;
+  const r = await content.search(params);
+  searchCache.set(key, { t: Date.now(), r });
+  if (searchCache.size > 80) searchCache.delete(searchCache.keys().next().value);
+  return r;
+});
 h('mr:random', count => content.randomProjects(count));
 h('mr:project', id => content.project(id));
 h('mr:versions', (id, filter) => content.versions(id, filter));
@@ -634,6 +693,12 @@ h('mr:install', async (instId, projectId, type, versionId) => {
   return added;
 });
 h('pack:install', async (source, meta = {}) => {
+  // одну и ту же версию модпака второй раз не ставим
+  const vid = String(source.versionId || source.fileId || '');
+  if (vid) {
+    const dup = listInstances().find(x => x.pack && String(x.pack.versionId || '') === vid);
+    if (dup) throw new Error(`Эта версия уже установлена: «${dup.name}». Открой её в «Моих сборках».`);
+  }
   const id = makeId(meta.name || 'modpack');
   const gd = gameDir(id);
   fs.mkdirSync(gd, { recursive: true });
@@ -643,7 +708,7 @@ h('pack:install', async (source, meta = {}) => {
     for (const d of ['mods', 'resourcepacks', 'shaderpacks', 'saves', 'screenshots']) fs.mkdirSync(path.join(gd, d), { recursive: true });
     let icon = meta.icon || null;
     if (meta.iconPath) icon = copyIcon(id, meta.iconPath);
-    const inst = { id, name: meta.name || r.name || 'Модпак', mcVersion: r.mcVersion, loader: r.loader, loaderVersion: r.loaderVersion, icon, group: meta.group || '', created: Date.now(), playTime: 0, content: {}, pack: { source: source.kind, version: r.packVersion || null } };
+    const inst = { id, name: meta.name || r.name || 'Модпак', mcVersion: r.mcVersion, loader: r.loader, loaderVersion: r.loaderVersion, icon, group: meta.group || '', created: Date.now(), playTime: 0, content: {}, banner: /^https:\/\//.test(meta.banner || '') ? meta.banner : null, pack: { source: source.kind, version: r.packVersion || null, versionId: vid || null, projectId: meta.projectId || null } };
     saveInst(inst);
     return { inst, blocked: r.blocked };
   } catch (e) { fs.rmSync(instDir(id), { recursive: true, force: true }); throw e; }
@@ -897,9 +962,14 @@ async function handleImage(req) {
   try {
     const res = await net.fetch(u, { headers: { 'User-Agent': 'Onelove/OneLauncher/1.0.0' } });
     if (!res.ok) return new Response('', { status: res.status });
-    const type = res.headers.get('content-type') || 'image/png';
-    if (!/^image\//.test(type)) return new Response('', { status: 415 });
     const buf = Buffer.from(await res.arrayBuffer());
+    // некоторые CDN отдают картинки как application/octet-stream: определяем тип по первым байтам
+    let type = res.headers.get('content-type') || '';
+    if (!/^image\//.test(type)) {
+      const sig = buf.subarray(0, 12);
+      type = sig[0] === 0x89 && sig[1] === 0x50 ? 'image/png' : sig[0] === 0xff && sig[1] === 0xd8 ? 'image/jpeg' : sig.toString('ascii', 0, 3) === 'GIF' ? 'image/gif' : sig.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : '';
+      if (!type) return new Response('', { status: 415 });
+    }
     await fs.promises.mkdir(IMG_CACHE, { recursive: true });
     fs.promises.writeFile(file, buf).then(() => fs.promises.writeFile(file + '.type', type)).catch(() => {});
     remember(buf, type);

@@ -251,4 +251,4 @@ function sessionAdd(s) {
 }
 const sessions = () => readJSON(P.sessions, []);
 
-module.exports = { init, skinHistory, skinUse, skinForget, skinGet, skinFromFile, skinFromNick, skinSetMeta, skinClear, skinApply, serversList, serversSave, ping, backupCreate, backupList, backupRestore, autoBackup, officialSaves, importSave, sessionAdd, sessions, motdParts };
+module.exports = { skinPath: () => P.skin, init, skinHistory, skinUse, skinForget, skinGet, skinFromFile, skinFromNick, skinSetMeta, skinClear, skinApply, serversList, serversSave, ping, backupCreate, backupList, backupRestore, autoBackup, officialSaves, importSave, sessionAdd, sessions, motdParts };

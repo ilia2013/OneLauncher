@@ -148,7 +148,7 @@ async function openPicker() {
   $('#ppUse', m).onclick = () => { QB.version = $('#ppVer', m).value; QB.loader = $('#ppLoader', m).value; QB.snap = $('#ppSnap', m).checked; saveQB(); setHomeTarget(''); close(); };
   $('#ppNew', m).onclick = () => { close(); openCreate(); };
   m.onclick = e => { const b = e.target.closest('.pp-item'); if (b) { setHomeTarget(b.dataset.id); close(); } };
-  const off = e => { if (!m.contains(e.target) && !$('#pick').contains(e.target)) close(); };
+  const off = e => { if (!m.contains(e.target) && !$('#pick').contains(e.target) && !e.target.closest('.cs-pop')) close(); };
   function close() { m.classList.add('out'); setTimeout(() => m.remove(), 160); document.removeEventListener('mousedown', off); }
   setTimeout(() => document.addEventListener('mousedown', off), 0);
 }
@@ -196,7 +196,7 @@ function newsDate(d) { try { return new Date(d).toLocaleDateString('ru-RU', { da
 // вкладки главной
 function moveInk() {
   const on = $('#homeTabs button.on'), ink = $('#htInk');
-  if (on && ink) ink.style.transform = `translateX(${on.offsetLeft}px) scaleX(${on.offsetWidth})`;
+  if (on && ink) ink.style.transform = `translateX(${on.offsetLeft - 8}px) scaleX(${on.offsetWidth + 16})`;
 }
 async function showHomeTab(t) {
   HOME.tab = t;
@@ -272,8 +272,51 @@ function initHome() {
   nick.onblur = async () => { const n = nick.value.trim(); if (/^[A-Za-z0-9_]{3,16}$/.test(n) && n !== S.settings.username) { S.settings = await api.call('settings:set', { username: n }); renderAccount(); } };
   $('#bigPlay').onclick = homePlay;
   $('#pick').onclick = openPicker;
+  $('#accHead2').onclick = () => go('skins');
+  $('#accHead2').title = 'Скин';
   ensureQbVersion().then(() => { renderPlaybar(); renderStageTitle(); });
   window.addEventListener('resize', moveInk);
+}
+
+// память: ползунок + «Авто» с понятной подписью, сколько это
+let SYS = null;
+function ramControl(box, value, mode) {
+  const st = { v: value };
+  box.innerHTML = `<div class="ram"><label class="chk ram-auto"><input type="checkbox" ${value ? '' : 'checked'}><span><b>${mode === 'inherit' ? 'Как в общих настройках' : 'Автоматически'}</b><small class="ram-auto-t">…</small></span></label>
+    <div class="ram-sl"><input type="range" min="1024" step="512"><b class="ram-v"></b></div><div class="hint-text ram-h"></div></div>`;
+  const auto = $('.ram-auto input', box), sl = $('input[type=range]', box);
+  const fmt = mb => (mb / 1024).toFixed(mb % 1024 ? 1 : 0).replace('.', ',') + ' ГБ';
+  const draw = () => {
+    const on = auto.checked;
+    box.querySelector('.ram-sl').classList.toggle('dis', on);
+    sl.disabled = on;
+    const v = on ? null : +sl.value;
+    $('.ram-v', box).textContent = fmt(on ? (SYS?.autoMb || 4096) : v);
+    sl.style.setProperty('--p', ((+sl.value - sl.min) / (sl.max - sl.min)) * 100 + '%');
+    const inh = S.settings.ramMax || 0;
+    $('.ram-auto-t', box).textContent = mode === 'inherit' && inh ? `сейчас ${fmt(inh)}` : `лаунчер выберет ${fmt(SYS?.autoMb || 4096)} из ${fmt(SYS?.totalMb || 8192)} на этом компьютере`;
+    $('.ram-h', box).textContent = !on && SYS && v > SYS.totalMb * 0.75 ? 'Это больше трёх четвертей памяти компьютера: Windows начнёт тормозить. Лучше оставить запас.' : !on && v < 3072 ? 'Меньше 3 ГБ хватит только ванильной игре без модов.' : '';
+  };
+  (SYS ? Promise.resolve(SYS) : api.call('sys:info').then(r => (SYS = r))).then(r => {
+    sl.max = Math.max(4096, Math.floor((r.totalMb - 1536) / 512) * 512);
+    sl.value = value || r.autoMb; draw();
+  }).catch(() => { sl.max = 16384; sl.value = value || 4096; draw(); });
+  auto.onchange = draw; sl.oninput = draw;
+  return { value: () => (auto.checked ? 0 : +sl.value) };
+}
+// размер окна игры: готовые варианты вместо двух полей
+const RES = [[1280, 720], [1600, 900], [1920, 1080], [2560, 1440]];
+function resControl(box, s) {
+  const cur = s.fullscreen ? 'full' : RES.some(([w, h]) => w === s.width && h === s.height) ? `${s.width}x${s.height}` : 'custom';
+  box.innerHTML = `<div class="res-opts">${RES.map(([w, h]) => `<button type="button" data-r="${w}x${h}" class="${cur === `${w}x${h}` ? 'on' : ''}"><b>${w}×${h}</b><small>${h === 720 ? 'HD' : h === 900 ? 'HD+' : h === 1080 ? 'Full HD' : '2K'}</small></button>`).join('')}<button type="button" data-r="full" class="${cur === 'full' ? 'on' : ''}"><b>Весь экран</b><small>F11 в игре</small></button><button type="button" data-r="custom" class="${cur === 'custom' ? 'on' : ''}"><b>Свой</b><small>${cur === 'custom' ? `${s.width}×${s.height}` : 'размер'}</small></button></div>
+    <div class="row res-custom" ${cur === 'custom' ? '' : 'hidden'}><input type="number" id="rW" value="${s.width}" min="640"> <span>×</span> <input type="number" id="rH" value="${s.height}" min="480"></div>`;
+  let sel = cur;
+  box.onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; sel = b.dataset.r; $$('[data-r]', box).forEach(x => x.classList.toggle('on', x === b)); $('.res-custom', box).hidden = sel !== 'custom'; };
+  return { value: () => {
+    if (sel === 'full') return { fullscreen: true };
+    if (sel === 'custom') return { fullscreen: false, width: Math.max(640, +$('#rW', box).value || 1280), height: Math.max(480, +$('#rH', box).value || 720) };
+    const [w, h] = sel.split('x').map(Number); return { fullscreen: false, width: w, height: h };
+  } };
 }
 
 function openSettings(focusNick = false) {
@@ -284,11 +327,8 @@ function openSettings(focusNick = false) {
       <div class="groupbox"><span class="gb-title">Профиль</span><div class="form-grid" style="margin-top:4px">
         <span>Ник:</span><input type="text" id="sNick" maxlength="16" value="${esc(s.username)}" />
       </div></div>
-      <div class="groupbox"><span class="gb-title">Память и окно игры</span><div class="form-grid" style="margin-top:4px">
-        <span>Мин. память (МБ):</span><input type="number" id="sMin" min="512" step="256" value="${s.ramMin || ''}" placeholder="авто" />
-        <span>Макс. память (МБ):</span><input type="number" id="sMax" min="1024" step="256" value="${s.ramMax || ''}" placeholder="авто" />
-        <span>Размер окна:</span><div class="row"><input type="number" id="sW" value="${s.width}" class="grow" /> × <input type="number" id="sH" value="${s.height}" class="grow" /></div>
-      </div></div>
+      <div class="groupbox"><span class="gb-title">Память для игры</span><div id="sRam"></div></div>
+      <div class="groupbox"><span class="gb-title">Окно игры</span><div id="sRes"></div></div>
       <div class="groupbox"><span class="gb-title">Java</span><div class="form-grid" style="margin-top:4px">
         <span>Путь к Java:</span><input type="text" id="sJava" placeholder="Автоматически" value="${esc(s.javaPath)}" />
         <span>Аргументы JVM:</span><input type="text" id="sArgs" placeholder="оптимальные по умолчанию" value="${esc(s.jvmArgs)}" />
@@ -305,6 +345,8 @@ function openSettings(focusNick = false) {
       <div class="row"><span class="grow hint-text" id="sVer">OneLauncher</span><button class="btn" id="sUpd"><i class="ic ic-refresh"></i>Проверить обновления</button></div>`,
     footer: `<span class="grow"></span><button class="btn" data-c>Отмена</button><button class="btn ok" data-s>OK</button>`,
   });
+  const ram = ramControl($('#sRam', m.root), s.ramMax || 0, 'auto');
+  const res = resControl($('#sRes', m.root), s);
   api.call('update:state').then(u => { $('#sVer', m.root).textContent = `OneLauncher ${u.current} · обновляется автоматически`; });
   $('#sUpd', m.root).onclick = async () => {
     const u = await api.call('update:check');
@@ -317,8 +359,7 @@ function openSettings(focusNick = false) {
     const nick = $('#sNick', m.root).value.trim();
     if (!/^[A-Za-z0-9_]{3,16}$/.test(nick)) return toast('Ник: от 3 до 16 символов, латиница, цифры и _', true);
     S.settings = await safe(() => api.call('settings:set', {
-      username: nick, ramMin: +$('#sMin', m.root).value || 0, ramMax: +$('#sMax', m.root).value || 0,
-      width: +$('#sW', m.root).value, height: +$('#sH', m.root).value,
+      username: nick, ramMin: 0, ramMax: ram.value(), ...res.value(),
       javaPath: $('#sJava', m.root).value.trim(), jvmArgs: $('#sArgs', m.root).value.trim(),
       cfApiKey: $('#sCf', m.root).value.trim(), claudeKey: $('#sClaude', m.root).value.trim(), closeOnLaunch: $('#sHide', m.root).checked,
     }), 'Настройки сохранены');
@@ -346,18 +387,29 @@ async function loadInstances() {
 const byRecent = (a, b) => (b.lastPlayed || b.created || 0) - (a.lastPlayed || a.created || 0);
 const modsCount = i => Object.values(i.content || {}).filter(c => c.type === 'mod').length;
 
+const packBanner = r => (r && (r.featured_gallery || (r.gallery || [])[0])) || null;
 function setIcon(img, i) { imgFallback(img, i.name); img.src = iconSrc(i.icon, i.name); }
 
 // карточка сборки (главная и «Мои сборки»)
 function instCard(i) {
   const c = el(`<div class="icard ${i.running ? 'running' : ''}" title="${esc(i.name)}">
-    <div class="ic-cover"><img class="ic-bg" alt=""><img class="ic-ico" alt="">${i.running ? '<span class="ic-live">В игре</span>' : ''}</div>
+    <div class="ic-cover"><div class="ic-clip"><img class="ic-bg" alt=""></div><img class="ic-ico" alt="">${i.running ? '<span class="ic-live">В игре</span>' : ''}</div>
     <div class="ic-body"><b>${esc(i.name)}</b><span>${esc(i.mcVersion)} · ${LOADER_NAME[i.loader] || i.loader}</span><span class="muted">${i.lastPlayed ? 'Играл ' + timeAgo(i.lastPlayed) : 'Ещё не запускалась'}</span></div>
-    <button class="ic-play" title="${i.running ? 'Закрыть игру' : 'Играть'}"><i class="ic ic-${i.running ? 'stop' : 'play'}"></i></button>
+    <button class="icp-del" title="Удалить сборку"><i class="ic ic-trash"></i></button>
+    <button class="icp-btn" title="${i.running ? 'Закрыть игру' : 'Играть'}"><i class="ic ic-${i.running ? 'stop' : 'play'}"></i></button>
   </div>`);
-  setIcon($('.ic-bg', c), i); setIcon($('.ic-ico', c), i);
+  if (i.banner) { const b = $('.ic-bg', c); b.classList.add('banner'); b.src = remoteImg(i.banner); b.onerror = () => { b.classList.remove('banner'); setIcon(b, i); }; } else setIcon($('.ic-bg', c), i);
+  setIcon($('.ic-ico', c), i);
   c.onclick = () => go('instance', { id: i.id });
-  $('.ic-play', c).onclick = e => { e.stopPropagation(); i.running ? api.call('inst:kill', i.id) : launchInst(i.id); };
+  $('.icp-btn', c).onclick = e => { e.stopPropagation(); i.running ? api.call('inst:kill', i.id) : launchInst(i.id); };
+  $('.icp-del', c).onclick = async e => {
+    e.stopPropagation();
+    if (i.running) return toast('Сначала закрой игру', true);
+    if (!await confirmBox(`Удалить «${i.name}» вместе с мирами и модами? Это нельзя отменить.`, 'Удалить')) return;
+    c.classList.add('gone');
+    await safe(() => api.call('inst:delete', i.id), 'Сборка удалена');
+    loadInstances();
+  };
   return c;
 }
 
@@ -411,7 +463,7 @@ function popMenu(anchor, items) {
   const r = anchor.getBoundingClientRect();
   m.style.top = `${r.bottom + 6}px`; m.style.left = `${Math.max(10, Math.min(window.innerWidth - m.offsetWidth - 10, r.right - m.offsetWidth))}px`;
   m.onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; m.remove(); items[+b.dataset.k].run(); };
-  setTimeout(() => document.addEventListener('mousedown', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('mousedown', off); } }), 0);
+  setTimeout(() => document.addEventListener('mousedown', function off(e) { if (!m.contains(e.target) && !e.target.closest('.cs-pop')) { m.remove(); document.removeEventListener('mousedown', off); } }), 0);
 }
 
 // Страница сборки
@@ -552,7 +604,7 @@ function openCreate(startSource = 'vanilla', startCode = '') {
       <div class="ni-head">
         <div class="ni-icon" title="Выбрать иконку"><img alt="" /></div>
         <div class="form-grid">
-          <span class="u">Название:</span><input type="text" id="niName" />
+          <span class="u">Название:</span><input type="text" id="niName" placeholder="Название сборки" />
           <span class="u">Группа:</span><input type="text" id="niGroup" list="niGroups" placeholder="Без группы" />
           <datalist id="niGroups">${[...new Set(S.instances.map(x => x.group).filter(Boolean))].map(g => `<option value="${esc(g)}">`).join('')}</datalist>
         </div>
@@ -587,14 +639,14 @@ function openCreate(startSource = 'vanilla', startCode = '') {
     curseforge: () => pagePackBrowser(page, 'curseforge', { setName, setIcon: u => { st.icon = u; setIcon(u); }, ready }),
     code: () => pageCode(page, { setName, ready, initial: startCode }),
   };
-  const go = s => {
+  const goSrc = s => {
     st.source = s; st.icon = null; ready(null);
-    if (st.nameAuto) { nameIn.value = ''; nameIn.placeholder = ''; }
+    if (st.nameAuto) { nameIn.value = ''; nameIn.placeholder = 'Название сборки'; }
     $$('.source', R).forEach(x => x.classList.toggle('sel', x.dataset.s === s));
     page.innerHTML = ''; pages[s]();
     if (st.iconAuto) refreshIcon();
   };
-  $$('.source', R).forEach(x => x.onclick = () => go(x.dataset.s));
+  $$('.source', R).forEach(x => x.onclick = () => goSrc(x.dataset.s));
 
   okBtn.onclick = async () => {
     if (!st.make) return;
@@ -610,7 +662,7 @@ function openCreate(startSource = 'vanilla', startCode = '') {
       okBtn.disabled = false; okBtn.innerHTML = '<i class="ic ic-check"></i>OK';
     }
   };
-  go(startSource);
+  goSrc(startSource);
 }
 
 async function pageVanilla(page, { setName, ready }) {
@@ -719,7 +771,7 @@ function pagePackBrowser(page, provider, { setName, setIcon, ready }) {
   const isMr = provider === 'modrinth';
   const b = createBrowser({
     provider, type: 'modpack', classId: 4471,
-    title: isMr ? 'Modrinth' : 'CurseForge', logo: isMr ? MR_LOGO : null,
+    title: isMr ? 'Modrinth' : 'CurseForge', logo: null,
     noKeyHtml: `<b>Для CurseForge нужен API-ключ.</b><br><br>Создай бесплатный ключ на <a href="https://console.curseforge.com/">console.curseforge.com</a> и вставь его в Настройки. Модпаки с Modrinth работают без ключа.`,
     onSelect: sel => {
       if (!sel) return ready(null);
@@ -727,7 +779,7 @@ function pagePackBrowser(page, provider, { setName, setIcon, ready }) {
       if (!sel.versionId) return ready(null);
       const source = isMr ? { kind: 'modrinth', versionId: sel.versionId } : { kind: 'curseforge', modId: sel.item.id, fileId: +sel.versionId };
       ready(async meta => {
-        const r = await api.call('pack:install', source, { ...meta, icon: meta.icon || sel.item.icon_url });
+        const r = await api.call('pack:install', source, { ...meta, icon: meta.icon || sel.item.icon_url, banner: packBanner(sel.item.raw), projectId: sel.item.id });
         if (r.blocked?.length) showBlocked(r.blocked);
         return r.inst;
       });
@@ -801,7 +853,7 @@ async function paneFiles({ pane, alive, refresh }, i, folder) {
         <button class="btn accent" data-a="find"><i class="ic ic-download"></i>${cfg.find}</button>
         <button class="btn" data-a="add"><i class="ic ic-plus"></i>${cfg.add}</button>
         ${folder === 'mods' ? `<button class="btn" data-a="updates"><i class="ic ic-refresh"></i>Обновить моды</button>` : ''}
-        ${folder === 'saves' ? `<button class="btn" data-a="backup"><i class="ic ic-archive"></i>Бэкап мира</button><button class="btn" data-a="backups"><i class="ic ic-clock"></i>Все бэкапы</button><button class="btn" data-a="importmc"><i class="ic ic-download"></i>Из обычного Minecraft</button>` : ''}
+        ${folder === 'saves' ? `<button class="btn" data-a="backup"><i class="ic ic-archive"></i>Бэкап мира</button><button class="btn" data-a="backups"><i class="ic ic-clock"></i>Все бэкапы</button><button class="btn" data-a="importmc"><i class="ic ic-download"></i>Из обычного Minecraft</button><button class="btn ${i.shared?.saves ? 'on' : ''}" data-a="sharesaves" title="Один набор миров на все сборки, где это включено"><i class="ic ic-link"></i>${i.shared?.saves ? 'Миры общие' : 'Сделать миры общими'}</button>` : ''}
         ${cfg.toggle ? `<button class="btn" data-a="on"><i class="ic ic-check"></i>Включить</button><button class="btn" data-a="off"><i class="ic ic-x"></i>Выключить</button>` : ''}
         <button class="btn danger" data-a="del"><i class="ic ic-trash"></i>Удалить</button>
         <div style="height:8px"></div>
@@ -842,6 +894,12 @@ async function paneFiles({ pane, alive, refresh }, i, folder) {
     if (a === 'updates') return openModUpdates(i, refresh);
     if (a === 'backups') return openBackups(i, refresh);
     if (a === 'importmc') return openImportSaves(i, refresh);
+    if (a === 'sharesaves') {
+      const on = !i.shared?.saves;
+      if (on && !await confirmBox('Сделать миры общими? Они будут видны во всех сборках, где тоже включены общие миры. Мир, открытый в новой версии игры, может не открыться в старой.', 'Сделать общими')) return;
+      try { i.shared = await api.call('inst:share', i.id, 'saves', on); toast(on ? 'Теперь миры общие' : 'Миры снова свои у этой сборки'); await loadInstances(); refresh(); } catch (e) { toast(e.message, true); }
+      return;
+    }
     const chosen = [...sel];
     if (a === 'backup') {
       if (!chosen.length) return toast('Выбери мир в списке', true);
@@ -908,7 +966,7 @@ function openDownloader(i, type, onDone) {
   const b = type === 'maps'
     ? createBrowser({ provider: 'curseforge', classId: 17, title: 'Карты · CurseForge', actionLabel: 'Скачать', filter: () => ({ gameVersion: $('input', compat).checked ? i.mcVersion : '' }), bottomExtra: compat, noKeyHtml: noKeyHtml(), onAction: sel => installMap(i, sel) })
     : createBrowser({
-      provider: 'modrinth', type, title: 'Modrinth', logo: MR_LOGO, actionLabel: 'Скачать', bottomExtra: compat,
+      provider: 'modrinth', type, title: 'Modrinth', logo: null, actionLabel: 'Скачать', bottomExtra: compat,
       filter: () => $('input', compat).checked ? { gameVersion: i.mcVersion, loader: type === 'mod' ? i.loader : undefined } : {},
       onAction: sel => installProject(i, sel),
     });
@@ -945,17 +1003,27 @@ const fmtLog = l => `<div class="${/ERROR|Exception|FATAL|ОШИБКА/.test(l) 
 function paneInstSettings({ pane }, i) {
   pane.insertAdjacentHTML('beforeend', `
     <div class="hint-text">Пустые поля берутся из общих настроек.</div>
-    <div class="groupbox" style="margin-top:10px"><span class="gb-title">Память</span><div class="form-grid" style="margin-top:4px">
-      <span>Мин. память (МБ):</span><input type="number" id="iMin" value="${i.ramMin || ''}" placeholder="${S.settings.ramMin || 'авто'}" />
-      <span>Макс. память (МБ):</span><input type="number" id="iMax" value="${i.ramMax || ''}" placeholder="${S.settings.ramMax || 'авто'}" />
-    </div></div>
+    <div class="groupbox" style="margin-top:10px"><span class="gb-title">Память</span><div id="iRam"></div></div>
+    <div class="groupbox" style="margin-top:10px"><span class="gb-title">Общие папки</span>
+      <div class="hint-text" style="margin-bottom:10px">Общая папка видна во всех сборках, где эта галочка включена. Например, общие миры: один и тот же мир открывается из любой такой сборки.</div>
+      <div class="sh-list">
+        ${[['saves', 'Миры', 'Будь осторожен: мир из новой версии игры может не открыться в старой'], ['resourcepacks', 'Ресурспаки', ''], ['shaderpacks', 'Шейдеры', ''], ['mods', 'Моды', `Общие только со сборками на Minecraft ${i.mcVersion} + ${LOADER_NAME[i.loader]}: мод под другую версию не запустится`]].map(([k, n, h]) => `<label class="sh-row chk ${k === 'mods' && i.loader === 'vanilla' ? 'off' : ''}"><input type="checkbox" data-sh="${k}" ${i.shared?.[k] ? 'checked' : ''} ${k === 'mods' && i.loader === 'vanilla' ? 'disabled' : ''}><span><b>${n}</b>${h ? `<small>${esc(h)}</small>` : ''}</span></label>`).join('')}
+      </div>
+    </div>
     <div class="groupbox" style="margin-top:10px"><span class="gb-title">Java</span><div class="form-grid" style="margin-top:4px">
       <span>Путь к Java:</span><input type="text" id="iJava" value="${esc(i.javaPath || '')}" placeholder="как в общих настройках" />
       <span>Аргументы JVM:</span><input type="text" id="iArgs" value="${esc(i.jvmArgs || '')}" placeholder="как в общих настройках" />
     </div></div>
     <div><button class="btn ok" id="iSave"><i class="ic ic-check"></i>Применить</button></div>`);
+  const ram = ramControl($('#iRam', pane), i.ramMax || 0, 'inherit');
+  $$('[data-sh]', pane).forEach(c => c.onchange = async () => {
+    c.disabled = true;
+    try { await api.call('inst:share', i.id, c.dataset.sh, c.checked); toast(c.checked ? 'Папка стала общей' : 'Папка снова своя у этой сборки'); loadInstances(); }
+    catch (e) { c.checked = !c.checked; toast(e.message, true); }
+    c.disabled = false;
+  });
   $('#iSave', pane).onclick = async () => {
-    await safe(() => api.call('inst:update', i.id, { ramMin: +$('#iMin', pane).value || null, ramMax: +$('#iMax', pane).value || null, javaPath: $('#iJava', pane).value.trim(), jvmArgs: $('#iArgs', pane).value.trim() }), 'Сохранено');
+    await safe(() => api.call('inst:update', i.id, { ramMin: null, ramMax: ram.value() || null, javaPath: $('#iJava', pane).value.trim(), jvmArgs: $('#iArgs', pane).value.trim() }), 'Сохранено');
     loadInstances();
   };
 }
@@ -1223,7 +1291,7 @@ function showCatalog(tab) {
       b = createBrowser({ provider: 'modrinth', type: 'modpack', actionLabel: 'Установить',
         onAction: async sel => {
           try {
-            const r = await api.call('pack:install', { kind: 'modrinth', versionId: sel.versionId }, { name: sel.item.title, icon: sel.item.icon_url });
+            const r = await api.call('pack:install', { kind: 'modrinth', versionId: sel.versionId }, { name: sel.item.title, icon: sel.item.icon_url, banner: packBanner(sel.item.raw), projectId: sel.item.id });
             progress(null); if (r.blocked?.length) showBlocked(r.blocked);
             S.selected = r.inst.id; await loadInstances(); toast(`Модпак «${sel.item.title}» установлен`);
           } catch (e) { progress(null); toast(e.message, true); throw e; }
@@ -1284,6 +1352,9 @@ async function showTop() {
   if (TOP.loaded) return;
   TOP.loaded = true;
   // версии для фильтра: «все», последняя и самые популярные для модов
+  // карточки грузим сразу, не дожидаясь списка версий
+  loadHero();
+  loadTop(true);
   const chips = ['', '1.21.1', '1.20.1', '1.19.2', '1.18.2'];
   try { const latest = (await getVersions()).find(v => v.type === 'release'); if (latest && !chips.includes(latest.id)) chips.splice(1, 0, latest.id); } catch {}
   $('#topVers').innerHTML = chips.map(v => `<button data-v="${esc(v)}" class="${v === TOP.version ? 'on' : ''}">${v || 'Все версии'}</button>`).join('');
@@ -1291,12 +1362,9 @@ async function showTop() {
   $('#topSort').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; TOP.sort = b.dataset.s; $$('#topSort button').forEach(x => x.classList.toggle('on', x === b)); loadTop(true); };
   $('#topQ').oninput = debounce(() => loadTop(true), 400);
   $('#topMore').onclick = () => loadTop(false);
-  loadHero();
-  loadTop(true);
 }
 
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
-const packBanner = h => h.featured_gallery || (h.gallery || [])[0] || null;
 
 async function loadHero() {
   const box = $('#topHero');
@@ -1389,7 +1457,7 @@ async function installTopPack(h, btn, versionId) {
       if (!pick) throw new Error('У этого модпака нет версии на Fabric или Quilt.');
       versionId = pick.id;
     }
-    const r = await api.call('pack:install', { kind: 'modrinth', versionId }, { name: h.title, icon: h.icon_url, group: 'Модпаки' });
+    const r = await api.call('pack:install', { kind: 'modrinth', versionId }, { name: h.title, icon: h.icon_url, group: 'Модпаки', banner: packBanner(h), projectId: id });
     progress(null);
     if (r.blocked?.length) showBlocked(r.blocked);
     S.selected = r.inst.id; await loadInstances();
@@ -1759,6 +1827,7 @@ function aiGreeting() {
 function renderAiPack() {
   const box = $('#aiPack');
   const p = AI.plan;
+  $('.ai2')?.classList.toggle('has-pack', !!p);
   if (!p) {
     box.innerHTML = `<div class="pack-empty"><div class="mascot lg" data-state="idle"><img src="mascot.png" alt=""></div><h2>Здесь появится сборка</h2><p>Опиши её в чате слева: я подберу моды, проверю совместимость с версией игры и покажу, зачем каждый мод.</p></div>`;
     return;
@@ -1942,6 +2011,8 @@ document.addEventListener('keydown', e => {
   await loadInstances();
   go('home', null, { back: true });
   setTimeout(() => { booted = true; document.body.classList.add('ready'); }, 50);
+  // заранее подгружаем популярные модпаки, чтобы страница открывалась сразу
+  setTimeout(() => { api.call('mr:search', { type: 'modpack', sort: 'follows', limit: 12, loaders: PACK_LOADERS }).catch(() => {}); api.call('mr:search', { type: 'modpack', query: '', sort: TOP.sort, offset: 0, limit: 24, gameVersion: undefined, loaders: PACK_LOADERS }).catch(() => {}); }, 2500);
   initHome();
   api.call('friends:get').then(onFriends).catch(() => {});
   setTimeout(checkClipboard, 1200);
@@ -2062,7 +2133,7 @@ async function renderSkins() {
     </div>
     ${hist.length ? `<div class="card sk-card"><div class="sk-h"><b>Мои скины</b><span class="muted">${hist.length}</span></div><div class="sk-hist">${hist.map(h => `<button class="sk-hi ${d && d.dataUrl === h.dataUrl ? 'on' : ''}" data-id="${esc(h.id)}" title="${esc(h.source || '')}"><img data-src="${esc(h.dataUrl)}" alt=""><i class="sk-x" data-x title="Убрать из списка">×</i></button>`).join('')}</div></div>` : ''}
     ${d ? '<button class="btn ghost" id="skClear"><i class="ic ic-trash"></i>Вернуть стандартный</button>' : ''}
-    <div class="hint-text sk-note">Скин появится в сборках с Fabric, Forge, NeoForge и Quilt: лаунчер сам поставит мод CustomSkinLoader. Видишь его только ты, у друзей с офлайн-ником игра его не знает.</div>`;
+    <div class="hint-text sk-note">Скин работает в любой сборке, даже в ванильной, без модов: лаунчер сам подставляет его при запуске. Пока его видишь только ты: у друзей с офлайн-ником игра твой скин не знает.</div>`;
   const side = $('#skinSide');
   $$('.sk-hi img', side).forEach(async img => { img.src = await skinFront(img.dataset.src); });
   const apply = r => { SKIN.data = r; renderSkins(); };
@@ -2311,3 +2382,80 @@ function openPalette() {
 }
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K' || e.code === 'KeyK')) { e.preventDefault(); openPalette(); } });
 $('#btnSearch').onclick = openPalette;
+
+// ---------- Выпадающие списки ----------
+// системный список Windows выглядит чужеродно: открываем свой, а значение пишем в тот же <select>
+function openSelectPop(sel) {
+  closeSelectPop();
+  const opts = [...sel.querySelectorAll('option, optgroup')];
+  const items = opts.map(o => o.tagName === 'OPTGROUP' ? { group: o.label } : { value: o.value, text: o.textContent, disabled: o.disabled, sel: o.selected && o.value === sel.value }).filter(x => x.group || x.text !== undefined);
+  const count = items.filter(x => !x.group).length;
+  const pop = el(`<div class="cs-pop" role="listbox">${count > 10 ? '<div class="cs-search"><i class="ic ic-search"></i><input type="text" placeholder="Найти…" spellcheck="false"></div>' : ''}<div class="cs-list"></div></div>`);
+  document.body.appendChild(pop);
+  const list = $('.cs-list', pop), inp = $('.cs-search input', pop);
+  let shown = [], cur = 0;
+  const draw = () => {
+    const q = (inp?.value || '').trim().toLowerCase();
+    shown = []; let html = '', pendingGroup = null;
+    for (const it of items) {
+      if (it.group) { pendingGroup = it.group; continue; }
+      if (q && !it.text.toLowerCase().includes(q)) continue;
+      if (pendingGroup) { html += `<div class="cs-g">${esc(pendingGroup)}</div>`; pendingGroup = null; }
+      shown.push(it);
+      html += `<button type="button" class="cs-it ${it.value === sel.value ? 'on' : ''}" data-k="${shown.length - 1}" ${it.disabled ? 'disabled' : ''}><span>${esc(it.text)}</span>${it.value === sel.value ? '<i class="ic ic-check"></i>' : ''}</button>`;
+    }
+    list.innerHTML = html || '<div class="cs-empty">Ничего не найдено</div>';
+    cur = Math.max(0, shown.findIndex(x => x.value === sel.value));
+    mark();
+  };
+  const mark = () => { $$('.cs-it', list).forEach(b => b.classList.toggle('hl', +b.dataset.k === cur)); $(`.cs-it[data-k="${cur}"]`, list)?.scrollIntoView({ block: 'nearest' }); };
+  const choose = k => {
+    const it = shown[k]; if (!it || it.disabled) return;
+    if (sel.value !== it.value) { sel.value = it.value; sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    closeSelectPop(); sel.focus();
+  };
+  draw();
+  // позиция: под списком, а если места мало — над ним
+  const r = sel.getBoundingClientRect();
+  const w = Math.max(r.width, 200);
+  pop.style.minWidth = w + 'px';
+  pop.style.left = Math.min(r.left, window.innerWidth - pop.offsetWidth - 8) + 'px';
+  const below = window.innerHeight - r.bottom - 12, above = r.top - 12;
+  if (below >= 220 || below >= above) { pop.style.top = r.bottom + 6 + 'px'; pop.style.maxHeight = Math.min(380, below) + 'px'; }
+  else { pop.style.bottom = window.innerHeight - r.top + 6 + 'px'; pop.style.maxHeight = Math.min(380, above) + 'px'; pop.classList.add('up'); }
+  $('.cs-it.on', list)?.scrollIntoView({ block: 'center' });
+  list.onclick = e => { const b = e.target.closest('.cs-it'); if (b) choose(+b.dataset.k); };
+  list.onmousemove = e => { const b = e.target.closest('.cs-it'); if (b && +b.dataset.k !== cur) { cur = +b.dataset.k; mark(); } };
+  const key = e => {
+    if (e.key === 'ArrowDown') { cur = Math.min(shown.length - 1, cur + 1); mark(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { cur = Math.max(0, cur - 1); mark(); e.preventDefault(); }
+    else if (e.key === 'Enter') { choose(cur); e.preventDefault(); }
+    else if (e.key === 'Escape' || e.key === 'Tab') { closeSelectPop(); e.preventDefault(); e.stopPropagation(); sel.focus(); }
+  };
+  if (inp) { inp.oninput = draw; inp.onkeydown = key; setTimeout(() => inp.focus(), 0); }
+  else { pop.tabIndex = -1; pop.onkeydown = key; setTimeout(() => pop.focus(), 0); }
+  window.__csClose = e => { if (!pop.contains(e.target) && e.target !== sel) closeSelectPop(); };
+  setTimeout(() => document.addEventListener('mousedown', window.__csClose, true), 0);
+  window.__csScroll = e => { if (!pop.contains(e.target)) closeSelectPop(); };
+  document.addEventListener('scroll', window.__csScroll, true);
+  sel.classList.add('cs-open');
+}
+function closeSelectPop() {
+  const p = $('.cs-pop'); if (!p) return;
+  p.remove();
+  $$('select.cs-open').forEach(s => s.classList.remove('cs-open'));
+  document.removeEventListener('mousedown', window.__csClose, true);
+  document.removeEventListener('scroll', window.__csScroll, true);
+}
+document.addEventListener('mousedown', e => {
+  const sel = e.target.closest('select');
+  if (!sel || sel.disabled || sel.multiple || e.button !== 0) return;
+  e.preventDefault();
+  if (sel.classList.contains('cs-open')) return closeSelectPop();
+  sel.focus(); openSelectPop(sel);
+}, true);
+document.addEventListener('keydown', e => {
+  const sel = e.target;
+  if (sel.tagName !== 'SELECT' || sel.disabled || $('.cs-pop')) return;
+  if (e.key === 'Enter' || e.key === ' ' || (e.altKey && e.key === 'ArrowDown')) { e.preventDefault(); openSelectPop(sel); }
+}, true);

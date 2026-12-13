@@ -260,11 +260,6 @@ label.lbl > span { color: var(--muted); white-space: nowrap; font-size: 12.5px; 
 .ic-body b { font-weight: 650; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ic-body span { font-size: 12.5px; color: var(--text-2); }
 .ic-body span.muted { color: var(--dim); font-size: 12px; }
-.ic-play { position: absolute; right: 14px; bottom: 16px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; box-shadow: 0 6px 16px rgba(0, 0, 0, .4); opacity: 0; transform: translateY(6px) scale(.9); transition: opacity .18s, transform .18s var(--ease), background .15s; }
-.ic-play .ic { width: 15px; height: 15px; }
-.icard:hover .ic-play, .icard.running .ic-play { opacity: 1; transform: none; }
-.icard.running .ic-play { background: var(--danger); color: #fff; }
-.ic-play:hover { background: var(--accent-h); }
 .icard.add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 196px; border-style: dashed; border-color: var(--line-2); background: transparent; text-align: center; padding: 14px; }
 .icard.add:hover { background: var(--s1); border-color: var(--accent-line); }
 .icard.add b { font-weight: 600; }
@@ -1202,3 +1197,89 @@ body.idle .stage-img { animation-play-state: paused; }
 .sk-x { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; background: rgba(0, 0, 0, .7); color: #fff; font-style: normal; font-size: 12px; line-height: 18px; text-align: center; opacity: 0; transition: opacity .15s; }
 .sk-hi:hover .sk-x { opacity: 1; }
 .sk-ti.pm { background: linear-gradient(135deg, #8a5cf0, #5b36c4); }
+
+/* ===== 3.2 ===== */
+/* кнопки на карточке сборки */
+.icp-btn, .icp-del { position: absolute; z-index: 2; border: 0; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .18s, transform .25s var(--spring), background .15s; }
+.icp-btn { right: 14px; bottom: 16px; width: 42px; height: 42px; border-radius: 50%; background: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(0, 0, 0, .45), inset 0 -3px 0 rgba(0, 0, 0, .2); transform: translateY(6px) scale(.9); }
+.icp-btn .ic { width: 16px; height: 16px; margin-left: 2px; }
+.icp-btn:hover { background: var(--accent-h); transform: scale(1.08); }
+.icp-del { top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 9px; background: rgba(12, 13, 15, .82); color: #e6e8ec; transform: translateY(-4px); }
+.icp-del .ic { width: 15px; height: 15px; }
+.icp-del:hover { background: var(--danger); color: #fff; }
+.icard:hover .icp-btn, .icard.running .icp-btn { opacity: 1; transform: none; }
+.icard:hover .icp-del { opacity: 1; transform: none; }
+.icard.running .icp-btn { background: var(--danger); }
+.icard.running .icp-btn .ic { margin-left: 0; }
+.icard.gone { animation: gone .3s ease forwards; }
+@keyframes gone { to { opacity: 0; transform: scale(.92); } }
+.ic-bg.banner { left: 0; top: 0; width: 100%; height: 100%; filter: brightness(.85); transform: none; }
+.icard:hover .ic-bg.banner { transform: scale(1.04); transition: transform .6s var(--ease); }
+
+/* фокус без «светящейся рамки», которая обрезается краями */
+input:focus, select:focus, textarea:focus, .search:focus { box-shadow: inset 0 0 0 1px var(--accent-line); border-color: var(--accent-line); }
+.qb-nick:focus-within, .pb-nick:focus-within, .ai-box:focus-within { box-shadow: none; }
+
+/* друзья и серверы на всю ширину */
+.fr-page, .srv-page { max-width: none; }
+
+/* помощник: пока сборки нет, чат на всю ширину */
+.ai2 { grid-template-columns: 1fr; }
+.ai2 .ai-pack { display: none; }
+.ai2.has-pack { grid-template-columns: minmax(380px, 1fr) minmax(400px, 1.05fr); }
+.ai2.has-pack .ai-pack { display: flex; animation: slideIn .4s var(--ease); }
+@keyframes slideIn { from { opacity: 0; transform: translateX(20px); } }
+.ai2:not(.has-pack) .ai-chat { max-width: 920px; width: 100%; justify-self: center; }
+
+#accHead2 { cursor: pointer; transition: transform .25s var(--spring); }
+#accHead2:hover { transform: scale(1.08); }
+.cs-pop { position: fixed; z-index: 120; display: flex; flex-direction: column; background: var(--s2); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 18px 44px rgba(0, 0, 0, .55); padding: 5px; overflow: hidden; animation: csIn .14s var(--ease); outline: none; max-width: 460px; }
+.cs-pop.up { animation-name: csUp; }
+@keyframes csIn { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes csUp { from { opacity: 0; transform: translateY(4px); } }
+.cs-search { display: flex; align-items: center; gap: 8px; padding: 0 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.cs-search .ic { width: 14px; height: 14px; color: var(--dim); }
+.cs-search input { flex: 1; height: 34px; border: 0 !important; box-shadow: none !important; background: transparent; padding: 0; }
+.cs-list { overflow-y: auto; min-height: 0; flex: 1; }
+.cs-g { padding: 9px 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); position: sticky; top: 0; background: var(--s2); }
+.cs-it { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); text-align: left; font-size: 13px; }
+.cs-it span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-it.hl { background: rgba(255, 255, 255, .06); color: var(--text); }
+.cs-it.on { color: var(--accent-h); font-weight: 600; }
+.cs-it .ic { width: 14px; height: 14px; color: var(--accent-h); }
+.cs-it:disabled { opacity: .4; }
+.cs-empty { padding: 14px; color: var(--dim); text-align: center; font-size: 12.5px; }
+select.cs-open { border-color: var(--accent-line); }
+.pick-hint { margin-top: 70px; }
+.pd-gal img.broken { display: none; }
+/* память и окно */
+.ram { display: flex; flex-direction: column; gap: 12px; }
+.ram-auto { align-items: flex-start; }
+.ram-auto span { display: flex; flex-direction: column; gap: 2px; }
+.ram-auto small { color: var(--muted); font-size: 12px; }
+.ram-sl { display: flex; align-items: center; gap: 14px; transition: opacity .2s; }
+.ram-sl.dis { opacity: .4; }
+.ram-sl input[type=range] { flex: 1; -webkit-appearance: none; appearance: none; height: 6px; border-radius: 99px; border: 0; padding: 0; background: linear-gradient(90deg, var(--accent) var(--p, 30%), var(--s4) var(--p, 30%)); cursor: pointer; }
+.ram-sl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); transition: transform .15s; }
+.ram-sl input[type=range]:active::-webkit-slider-thumb { transform: scale(1.15); }
+.ram-sl input[type=range]:disabled { cursor: default; }
+.ram-v { min-width: 64px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ram-h:empty { display: none; }
+.ram-h { color: var(--warn); }
+.res-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.res-opts button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--s2); text-align: left; transition: border-color .15s, background .15s; }
+.res-opts button:hover { border-color: var(--line-2); }
+.res-opts button.on { border-color: var(--accent-line); background: var(--accent-soft); }
+.res-opts b { font-weight: 650; font-size: 13px; }
+.res-opts small { font-size: 11px; color: var(--muted); }
+.res-custom { margin-top: 10px; }
+.res-custom input { width: 110px; }
+.sh-list { display: flex; flex-direction: column; gap: 6px; }
+.sh-row { align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--s2); border: 1px solid var(--line); }
+.sh-row span { display: flex; flex-direction: column; gap: 2px; }
+.sh-row small { color: var(--muted); font-size: 12px; }
+.sh-row.off { opacity: .5; }
+.ic-cover { overflow: visible; border-radius: 0; }
+.ic-clip { position: absolute; inset: 0; overflow: hidden; border-radius: 13px 13px 0 0; z-index: -1; }
+.ic-clip .ic-bg { z-index: 0; }
+.ic-ico { z-index: 1; }

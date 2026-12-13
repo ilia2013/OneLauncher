@@ -1,3 +1,6 @@
+// ошибки интерфейса пишем в журнал лаунчера, чтобы их можно было найти и исправить
+window.addEventListener('error', e => { try { api.call('log:renderer', `${e.message} @ ${e.filename?.split('/').pop()}:${e.lineno}:${e.colno}`); } catch {} });
+window.addEventListener('unhandledrejection', e => { try { api.call('log:renderer', 'promise: ' + (e.reason?.stack || e.reason)); } catch {} });
 // OneLauncher: renderer
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -2349,6 +2352,8 @@ function drawServers() {
   const add = async () => {
     const addr = $('#srvAddr').value.trim().replace(/^.*?:\/\//, '');
     if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(addr)) return toast('Вставь адрес сервера', true);
+    const norm = x => x.toLowerCase().replace(/:25565$/, '');
+    if (SRV.list.some(x => norm(x.address) === norm(addr))) { $('#srvAddr').value = ''; return toast('Этот сервер уже есть в списке'); }
     const sv = { id: String(Date.now()), name: $('#srvName').value.trim() || addr, address: addr, inst: homeInst()?.id || null };
     SRV.list = await api.call('servers:save', [sv, ...SRV.list]);
     drawServers(); pingServer(SRV.list[0]);
@@ -2791,13 +2796,13 @@ async function paneServer({ pane, alive }, i) {
   (mine ? await api.call('server:log', i.id) : []).forEach(l => logBox.insertAdjacentHTML('beforeend', fmtLog(l)));
   logBox.scrollTop = logBox.scrollHeight;
   SRV2.paneFor = i.id;
-  drawServerCard(i);
+  drawOwnServer(i);
   $('#svFolder', pane).onclick = () => api.call('server:open', i.id);
   const sendCmd = () => { const v = $('#svCmd', pane).value.trim(); if (v) { api.call('server:cmd', v); $('#svCmd', pane).value = ''; } };
   $('#svSend', pane).onclick = sendCmd;
   $('#svCmd', pane).onkeydown = e => { if (e.key === 'Enter') sendCmd(); };
 }
-function drawServerCard(i) {
+function drawOwnServer(i) {
   const box = $('#svCard'); if (!box) return;
   const st = SRV2.state, mine = st.id === i.id, other = st.running && !mine;
   const s = mine ? st.status : 'stopped';
@@ -2820,10 +2825,10 @@ function drawServerCard(i) {
     start.disabled = true;
     try {
       SRV2.state = await api.call('server:start', i.id, { world: $('#svWorld').value, maxPlayers: +$('#svMax').value, difficulty: $('#svDiff').value, pvp: $('#svPvp').checked, ram: +$('#svRam').value });
-      drawServerCard(i);
-    } catch (e) { toast(e.message, true); SRV2.state = await api.call('server:state'); drawServerCard(i); }
+      drawOwnServer(i);
+    } catch (e) { toast(e.message, true); SRV2.state = await api.call('server:state'); drawOwnServer(i); }
   };
-  const stop = $('#svStop', box); if (stop) stop.onclick = async () => { SRV2.state = await api.call('server:stop'); drawServerCard(i); };
+  const stop = $('#svStop', box); if (stop) stop.onclick = async () => { SRV2.state = await api.call('server:stop'); drawOwnServer(i); };
   const cp = $('#svCopy', box); if (cp) cp.onclick = async () => { await api.call('clipboard:write', st.addr); toast('Адрес сервера скопирован'); };
   const pl = $('#svPlayers'); if (pl) pl.textContent = mine && st.players?.length ? `онлайн: ${st.players.length}` : '';
 }
@@ -2835,35 +2840,10 @@ api.on('server:event', ({ id, kind, data }) => {
     SRV2.state = data;
     if (data.addr && data.addr !== was.addr) toast(`Сервер доступен по адресу ${data.addr}`);
     const i = S.instances.find(x => x.id === (data.id || SRV2.paneFor));
-    if (i && NAV.page === 'instance' && NAV.arg?.id === i.id && NAV.arg.tab === 'server') drawServerCard(i);
+    if (i && NAV.page === 'instance' && NAV.arg?.id === i.id && NAV.arg.tab === 'server') drawOwnServer(i);
   }
 });
 
-
-// ---------- Проверка модов перед запуском ----------
-function modIssues(i, issues) {
-  return new Promise(res => {
-    const fixable = issues.some(x => ['dup', 'loader', 'broken', 'missing'].includes(x.type));
-    const ico = { dup: 'copy', loader: 'box', broken: 'x', missing: 'download', breaks: 'x', known: 'x' };
-    const m = dialog({
-      title: 'Проблемы с модами',
-      body: `<div class="mi-lead">Нашёл то, из-за чего «${esc(i.name)}» может не запуститься или вылететь:</div>
-        <div class="mi-list">${issues.map(x => `<div class="mi-row ${x.type}"><i class="ic ic-${ico[x.type] || 'x'}"></i><span>${esc(x.text)}</span></div>`).join('')}</div>
-        ${fixable ? '<div class="hint-text">«Исправить» отключит лишние копии и моды не для этого загрузчика (файлы останутся, их можно включить на вкладке «Моды») и поставит недостающие моды.</div>' : ''}`,
-      footer: `<button class="btn" data-n>Отмена</button><span class="grow"></span><button class="btn" data-run>Запустить так</button>${fixable ? '<button class="btn ok" data-fix><i class="ic ic-check"></i>Исправить и запустить</button>' : ''}`,
-      onClose: () => res(false),
-    });
-    $('[data-n]', m.root).onclick = () => m.close();
-    $('[data-run]', m.root).onclick = () => { m.root.remove(); res(true); };
-    const fx = $('[data-fix]', m.root);
-    if (fx) fx.onclick = async () => {
-      fx.disabled = true; fx.textContent = 'Исправляю…';
-      try { const done = await api.call('mods:fix', i.id, issues); toast('Готово: ' + done.join(', ')); loadInstances(); }
-      catch (e) { toast(e.message, true); }
-      m.root.remove(); res(true);
-    };
-  });
-}
 
 // ---------- Обновление модпака ----------
 function packUpdateBox(box, i, u) {

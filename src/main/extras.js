@@ -83,8 +83,10 @@ function skinApply(gameDir, username) {
 }
 
 // ===== Серверы =====
-const serversList = () => readJSON(P.servers, []);
-const serversSave = list => { writeJSON(P.servers, list.slice(0, 100)); return serversList(); };
+// один адрес — одна запись (раньше можно было добавить сервер несколько раз)
+const dedupe = list => { const seen = new Set(); return (list || []).filter(x => { const k = String(x.address || '').toLowerCase().replace(/:25565$/, ''); if (seen.has(k)) return false; seen.add(k); return true; }); };
+const serversList = () => dedupe(readJSON(P.servers, []));
+const serversSave = list => { writeJSON(P.servers, dedupe(list).slice(0, 100)); return serversList(); };
 
 const varint = n => { const b = []; do { let x = n & 0x7f; n >>>= 7; if (n) x |= 0x80; b.push(x); } while (n); return Buffer.from(b); };
 const packet = (id, ...parts) => { const body = Buffer.concat([varint(id), ...parts]); return Buffer.concat([varint(body.length), body]); };

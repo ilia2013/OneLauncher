@@ -260,7 +260,7 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
 
   const ramMax = inst.ramMax || s.ramMax || autoRam();
   const client = new Client();
-  const javaMajor = vjson.javaVersion?.majorVersion || 8;
+  const javaVer = vjson.javaVersion?.majorVersion || 8;
   const opts = {
     authorization,
     root: DATA,
@@ -271,7 +271,7 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
     // стартовая память небольшая: Java не забирает сразу всё, игра стартует быстрее и не падает на слабых ПК
     memory: { max: `${ramMax}M`, min: `${extra.safe ? 512 : inst.ramMin || s.ramMin || Math.min(ramMax, 2048)}M` },
     window: s.fullscreen ? { fullscreen: true } : { width: s.width, height: s.height },
-    customArgs: extra.safe ? ['-Dfile.encoding=UTF-8'] : [...agentArgs, ...(inst.jvmArgs || s.jvmArgs || smartJvm(javaMajor, ramMax)).split(/\s+/).filter(Boolean)],
+    customArgs: extra.safe ? ['-Dfile.encoding=UTF-8'] : [...agentArgs, ...(inst.jvmArgs || s.jvmArgs || smartJvm(javaVer, ramMax)).split(/\s+/).filter(Boolean)],
     // cwd = папка сборки: многие моды (FancyMenu и др.) пишут файлы по относительным путям
     overrides: { gameDirectory: gameDir(id), cwd: gameDir(id), maxSockets: 32, detached: false },
   };
@@ -1214,6 +1214,19 @@ app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization');
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+
+// Любая непойманная ошибка лаунчера пишется в logs/launcher.log, а не роняет его молча
+function launcherLog(kind, err) {
+  try {
+    const dir = path.join(ROOT, 'logs'); fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, 'launcher.log');
+    if (fs.existsSync(f) && fs.statSync(f).size > 2e6) fs.renameSync(f, f + '.old');
+    fs.appendFileSync(f, `[${new Date().toISOString()}] ${kind}: ${err && err.stack || err}\n`);
+  } catch {}
+}
+process.on('uncaughtException', e => launcherLog('main', e));
+process.on('unhandledRejection', e => launcherLog('main promise', e));
+h('log:renderer', (msg) => launcherLog('renderer', String(msg).slice(0, 4000)));
 
 if (gotLock) app.whenReady().then(() => {
   protocol.handle('olimg', handleImage);

@@ -6,7 +6,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'olimg', privileges: { standard:
 const fs = require('fs');
 const path = require('path');
 const { getJSON, download, pool } = require('./net');
-const { ensureJava } = require('./java');
+const { ensureJava, javaMajor } = require('./java');
 const content = require('./content');
 // тяжёлые модули грузим только когда они нужны: лаунчер стартует быстрее
 const lazy = name => { let m; return new Proxy({}, { get: (_, k) => (m ||= require(name))[k] }); };
@@ -189,14 +189,55 @@ async function launch(id, extra = {}) {
   if (running.has(id)) throw new Error('Сборка уже запущена');
   const inst = loadInst(id);
   const s = getSettings();
-  const ev = (kind, data) => send('launch:event', { id, kind, data });
-  ev('status', 'Подготовка…');
+  // Журнал запуска: всё, что видно в консоли, пишется ещё и в файл logs/<сборка>.log — его можно отправить другу
+  const LOGS = path.join(ROOT, 'logs');
+  fs.mkdirSync(LOGS, { recursive: true });
+  const logFile = path.join(LOGS, `${id}.log`);
+  if (!extra.safe) { try { if (fs.existsSync(logFile)) fs.renameSync(logFile, path.join(LOGS, `${id}.prev.log`)); } catch {} }
+  const logOut = fs.createWriteStream(logFile, { flags: 'a' });
+  const t0 = Date.now();
+  const ev = (kind, data) => {
+    send('launch:event', { id, kind, data });
+    if (kind === 'log') { try { logOut.write(String(data).replace(/\n?$/, '\n')); } catch {} }
+  };
+  const step = text => { const line = `[OneLauncher +${((Date.now() - t0) / 1000).toFixed(1)}с] ${text}`; ev('log', line); };
+  const stepStatus = text => { ev('status', text); step(text); };
+  try {
+    return await launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0, logFile);
+  } catch (e) {
+    step(`ОШИБКА: ${e.message}`);
+    step(`Журнал сохранён: ${logFile}`);
+    logOut.end();
+    throw e;
+  }
+}
+
+async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0, logFile) {
+  const os = require('os');
+  if (!extra.safe) {
+    step(`OneLauncher ${APP_VERSION} · ${os.type()} ${os.release()} ${os.arch()} · ОЗУ ${Math.round(os.totalmem() / 1073741824)} ГБ (свободно ${Math.round(os.freemem() / 1073741824)} ГБ) · процессор ${os.cpus()[0]?.model || '?'} × ${os.cpus().length}`);
+    step(`Видеокарта: ${(await gpuName()) || 'не определена'}`);
+    step(`Сборка «${inst.name}»: Minecraft ${inst.mcVersion}, ${({ vanilla: 'без модов', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' })[inst.loader] || inst.loader}${inst.loaderVersion ? ' ' + inst.loaderVersion : ''}`);
+    try { const md = path.join(gameDir(id), 'mods'); if (inst.loader !== 'vanilla' && fs.existsSync(md)) { const all = fs.readdirSync(md); step(`Модов: ${all.filter(f => f.endsWith('.jar')).length} включено, ${all.filter(f => f.endsWith('.disabled')).length} выключено`); } } catch {}
+    if (extra.join) step(`Сразу подключаюсь к ${extra.join}`);
+  } else step('Безопасный режим: стандартная Java без своих флагов и без скинов, проверка файлов Java');
+  stepStatus('Подготовка: описание версии игры…');
 
   const vjson = await vanillaJson(inst.mcVersion);
-  let javaPath = (inst.javaPath || s.javaPath || '').trim();
-  if (!javaPath) {
-    javaPath = await ensureJava(DATA, vjson.javaVersion?.component, p => ev('progress', p));
+  const needJava = vjson.javaVersion?.majorVersion || 8;
+  let javaPath = extra.safe ? '' : (inst.javaPath || s.javaPath || '').trim();
+  // своя Java из настроек: проверяем, что она есть и подходит этой версии Minecraft
+  if (javaPath) {
+    const m = fs.existsSync(javaPath) ? javaMajor(javaPath) : null;
+    const bad = !fs.existsSync(javaPath) ? 'не найдена' : m && (m < needJava || (needJava === 8 && m >= 17 && inst.loader === 'forge')) ? `версии ${m}, а нужна ${needJava}` : null;
+    if (bad) { ev('log', `[OneLauncher] Java из настроек (${javaPath}) ${bad}. Беру подходящую Java автоматически\n`); javaPath = ''; }
   }
+  if (!javaPath) {
+    stepStatus(`Проверяю Java ${needJava}${extra.safe ? ' (сверяю все файлы)' : ''}…`);
+    javaPath = await ensureJava(DATA, vjson.javaVersion?.component, p => ev('progress', p), { repair: !!extra.safe });
+    step(`Java: встроенная ${vjson.javaVersion?.component || 'jre-legacy'}, версия ${javaMajor(javaPath) || needJava} · ${javaPath}`);
+  } else step(`Java из настроек: ${javaPath} (версия ${javaMajor(javaPath) || 'неизвестна'})`);
+  stepStatus('Проверяю загрузчик модов…');
   const loaderInfo = (await ensureLoader(inst)) || {};
   const custom = loaderInfo.custom;
   // свой скин без лицензии: authlib-injector + локальный сервер профилей (работает в любой версии, без модов)
@@ -208,7 +249,7 @@ async function launch(id, extra = {}) {
   const fSkins = friends.friendSkins();
   if (!extra.safe && ((skin && skin.inGame) || fSkins.length)) {
     try {
-      ev('status', 'Подключаю скины…');
+      stepStatus('Подключаю скины…');
       const jar = await ygg.ensureInjector(path.join(ROOT, 'tools'), require('./net'));
       await ygg.start();
       for (const f of fSkins) if (f.nick && f.nick.toLowerCase() !== nick.toLowerCase()) ygg.setPlayer(f.nick, f.file, f.model);
@@ -241,23 +282,36 @@ async function launch(id, extra = {}) {
     else opts.customLaunchArgs = ['--server', host, '--port', port || '25565'];
   }
 
-  client.on('progress', p => ev('progress', { task: translateTask(p.type), current: p.task, total: p.total }));
-  client.on('debug', d => ev('log', String(d)));
+  step(`Память: до ${ramMax} МБ (старт ${opts.memory.min}) · окно ${s.fullscreen ? 'на весь экран' : `${s.width}×${s.height}`}`);
+  step(`Настройки Java: ${opts.customArgs.filter(a => !a.startsWith('-javaagent')).join(' ') || 'стандартные'}`);
+  step(agentArgs.length ? 'Скины: подключены (свой и друзей)' : 'Скины: выключены');
+  let lastTask = '', windowShown = false, gameReady = false;
+  client.on('progress', p => {
+    ev('progress', { task: translateTask(p.type), current: p.task, total: p.total });
+    if (p.type !== lastTask) { lastTask = p.type; step(`Проверяю файлы: ${translateTask(p.type)} (${p.total})`); }
+  });
+  client.on('debug', d => { const t = String(d); if (/Launching with arguments|Using Java|Attempting to download|Failed|Error|error/i.test(t) || t.length < 200) ev('log', t); });
+  const tail = [];
   client.on('data', d => {
     const line = String(d);
     ev('log', line);
+    tail.push(line); if (tail.length > 400) tail.shift();
+    if (!windowShown && /Backend library|LWJGL version|Setting user|OpenAL initialized|Created: \d+x\d+/.test(line)) { windowShown = true; step(`Игра загружается, окно открылось через ${((Date.now() - t0) / 1000).toFixed(1)} с от нажатия «Играть»`); }
+    if (/Sound engine started|Loaded \d+ recipes|Reloading ResourceManager/.test(line) && !gameReady) { gameReady = true; step(`Игра готова через ${((Date.now() - t0) / 1000).toFixed(1)} с`); }
     // e4mc пишет в лог публичный адрес открытого мира
     const m = line.match(/Domain assigned: ([a-z0-9.-]+\.[a-z]{2,})|hosted on domain \[([a-z0-9.-]+\.[a-z]{2,})\]/i);
     if (m) { ev('host', m[1] || m[2]); hostForFriends(inst, id, m[1] || m[2]); }
     if (/no longer publicly hosted/i.test(line)) { ev('host', null); friends.publish({ st: 'playing', addr: null, code: null }); }
   });
 
-  ev('status', loaderInfo.forge ? `Загрузка файлов и установка ${inst.loader === 'forge' ? 'Forge' : 'NeoForge'} (первый запуск — пара минут)…` : 'Загрузка файлов игры…');
+  stepStatus(loaderInfo.forge ? `Загрузка файлов и установка ${inst.loader === 'forge' ? 'Forge' : 'NeoForge'} (первый запуск — пара минут)…` : 'Проверяю файлы игры…');
   const started = Date.now();
   lastStart.set(id, started);
   const proc = await client.launch(opts);
   if (!proc) throw new Error('Не удалось запустить игру, подробности в консоли.');
   running.set(id, proc);
+  step(`Java запущена (процесс ${proc.pid}), жду окно игры…`);
+  ev('status', 'Игра загружается…');
   // игре чуть больше приоритета процессора, чем фоновым программам
   try { require('os').setPriority(proc.pid, require('os').constants.priority.PRIORITY_ABOVE_NORMAL); } catch {}
   ev('started', null);
@@ -281,20 +335,45 @@ async function launch(id, extra = {}) {
     if (cur?.autoBackup) setTimeout(() => extras.autoBackup(id, path.join(gameDir(id), 'saves')).catch(() => {}), 3000);
     let info = null;
     if (code) { try { info = analyzeCrash(gameDir(id), started); } catch {} }
+    const mins = Math.round((Date.now() - started) / 60000);
+    const why = code ? explainExit(tail.join('\n'), code) : null;
+    step(code ? `Игра закрылась с ошибкой, код ${code}${EXIT_CODES[code] ? ` (${EXIT_CODES[code]})` : ''}` : `Игра закрыта нормально${mins ? `, сыграно ${mins} мин` : ''}`);
+    if (why) step(`Похоже, причина: ${why}`);
+    if (info?.file) step(`Отчёт о краше: ${info.file}`);
+    if (code) step(`Журнал сохранён: ${logFile}. Его можно отправить другу или мне`);
+    setTimeout(() => { try { logOut.end(); } catch {} }, 200);
     // Java упала сразу при старте (флаги, память, агент скинов): один раз пробуем безопасный запуск
     if (code && !extra.safe && !info?.file && Date.now() - started < 45000 && !extra.noRetry) {
-      ev('log', '[OneLauncher] Игра не запустилась, пробую ещё раз в безопасном режиме: стандартные настройки Java, без скинов\n');
+      ev('log', '[OneLauncher] Игра не запустилась, пробую ещё раз в безопасном режиме: проверяю файлы Java, стандартные настройки, без скинов\n');
       ev('status', 'Пробую запустить в безопасном режиме…');
       launch(id, { ...extra, safe: true }).catch(e => ev('closed', { code, reason: e.message, crash: null }));
       send('perf:game', running.size > 0);
       return;
     }
-    ev('closed', { code, reason: EXIT_CODES[code] || null, crash: info });
+    ev('closed', { code, reason: why || EXIT_CODES[code] || null, crash: info });
     send('perf:game', running.size > 0);
     if (!running.size) launcherPriority(false);
     if (!running.size) { discord.setActivity(null); clipsOn(false); }
     if (s.closeOnLaunch) win?.restore();
   });
+}
+
+// Понятное объяснение частых ошибок по последним строкам вывода игры
+function explainExit(text, code) {
+  const R = [
+    [/Could not reserve enough space|Could not allocate|insufficient memory for the Java Runtime|Native memory allocation .* failed|paging file is too small/i, 'компьютеру не хватило памяти для Java. Уменьши память в настройках сборки (например, до 3 ГБ) и закрой браузер'],
+    [/java\.lang\.OutOfMemoryError/i, 'игре не хватило выделенной памяти. Увеличь память в настройках сборки'],
+    [/UnsupportedClassVersionError|has been compiled by a more recent version of the Java Runtime/i, 'неподходящая версия Java. Очисти «Путь к Java» в настройках, лаунчер возьмёт правильную сам'],
+    [/Unrecognized VM option|Error: Could not create the Java Virtual Machine|Error occurred during initialization of VM/i, 'Java не приняла настройки запуска. Очисти «Аргументы JVM» в настройках'],
+    [/WGL: The driver does not appear to support OpenGL|Pixel format not accelerated|GLFW error 65542|GLFW error 65543|OpenGL 3\.2|Couldn't set pixel format/i, 'видеодрайвер не поддерживает OpenGL. Обнови драйвер видеокарты с сайта NVIDIA, AMD или Intel'],
+    [/Incompatible mods? found|Mod resolution failed|requires .* which is missing|Missing or unsupported mandatory dependencies/i, 'моды несовместимы или не хватает нужного мода. Подробности в журнале выше'],
+    [/Mixin apply .* failed|MixinApplyError|InvalidInjectionException/i, 'один из модов сломался при загрузке (ошибка Mixin). Обычно помогает обновить моды'],
+    [/authlib-injector|javaagent/i, 'не запустился модуль скинов. Выключи «Показывать в игре» на странице скинов'],
+    [/Access is denied|AccessDeniedException|being used by another process/i, 'файл занят или заблокирован, часто антивирусом. Добавь папку .onelauncher в исключения антивируса'],
+  ];
+  for (const [re, t] of R) if (re.test(text)) return t;
+  if (code === 3221225477 || code === -1073741819) return 'Java упала внутри драйвера или из-за антивируса. Обнови драйвер видеокарты, отключи оверлеи (Discord, MSI Afterburner)';
+  return null;
 }
 
 function translateTask(t) {
@@ -433,6 +512,8 @@ h('inst:copy', id => {
 });
 h('inst:open', (id, sub = '') => { const p = path.join(gameDir(id), sub); fs.mkdirSync(p, { recursive: true }); return shell.openPath(p); });
 h('inst:launch', (id, extra) => launch(id, extra || {}));
+h('logs:reveal', id => { const f = path.join(ROOT, 'logs', `${id}.log`); return fs.existsSync(f) ? shell.showItemInFolder(f) : shell.openPath(path.join(ROOT, 'logs')); });
+h('logs:read', id => { const f = path.join(ROOT, 'logs', `${id}.log`); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').slice(-400000) : ''; });
 
 // друзья видят открытый мир, а код сборки помогает им поставить такую же
 async function hostForFriends(inst, id, addr) {

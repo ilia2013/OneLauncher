@@ -23,11 +23,13 @@ function javaBinary(dir) {
  * Гарантирует наличие нужной Java (component вида "java-runtime-delta")
  * и возвращает путь к исполняемому файлу.
  */
-async function ensureJava(root, component, onProgress = () => {}) {
+async function ensureJava(root, component, onProgress = () => {}, { repair = false } = {}) {
   component = component || 'jre-legacy';
   const dir = path.join(root, 'runtime', component);
   const bin = javaBinary(dir);
   const marker = path.join(dir, '.complete');
+  // repair: перепроверяем каждый файл Java по контрольной сумме (антивирус мог удалить или испортить часть файлов)
+  if (repair) fs.rmSync(marker, { force: true });
   if (fs.existsSync(marker) && fs.existsSync(bin)) return bin;
 
   onProgress({ task: `Загрузка Java (${component})`, current: 0, total: 1 });
@@ -57,4 +59,16 @@ async function ensureJava(root, component, onProgress = () => {}) {
   return bin;
 }
 
-module.exports = { ensureJava };
+// Версия Java по файлу release рядом с bin (без запуска самой Java)
+function javaMajor(binPath) {
+  try {
+    let home = path.dirname(path.dirname(binPath));
+    const txt = fs.readFileSync(path.join(home, 'release'), 'utf8');
+    const v = (txt.match(/JAVA_VERSION="([^"]+)"/) || [])[1];
+    if (!v) return null;
+    const p = v.split(/[._-]/).map(n => parseInt(n, 10));
+    return p[0] === 1 ? p[1] : p[0];
+  } catch { return null; }
+}
+
+module.exports = { ensureJava, javaMajor };

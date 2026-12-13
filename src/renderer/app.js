@@ -1039,15 +1039,17 @@ async function installMap(i, sel) {
 }
 
 function paneConsole({ pane }, id) {
-  pane.insertAdjacentHTML('beforeend', `<div class="console" id="con"></div><div class="row"><span class="grow"></span><button class="btn" id="cCopy"><i class="ic ic-copy"></i>Копировать</button><button class="btn" id="cClear">Очистить</button></div>`);
+  pane.insertAdjacentHTML('beforeend', `<div class="console" id="con"></div><div class="row"><label class="chk"><input type="checkbox" id="cSteps"> Только шаги лаунчера</label><span class="grow"></span><button class="btn" id="cFile" title="Файл журнала последнего запуска: его можно отправить другу"><i class="ic ic-folder"></i>Файл журнала</button><button class="btn" id="cCopy"><i class="ic ic-copy"></i>Копировать журнал</button><button class="btn" id="cClear">Очистить</button></div>`);
   const con = $('#con', pane);
-  con.innerHTML = (S.logs[id] || []).map(fmtLog).join('') || '<span style="color:#777">Здесь появится вывод игры после запуска.</span>';
+  con.innerHTML = (S.logs[id] || []).map(fmtLog).join('') || '<span class="con-empty" style="color:#777">Здесь появится журнал запуска: что делает лаунчер и что пишет игра.</span>';
   con.scrollTop = con.scrollHeight;
   $('#cClear', pane).onclick = () => { S.logs[id] = []; con.innerHTML = ''; };
-  $('#cCopy', pane).onclick = () => { navigator.clipboard.writeText((S.logs[id] || []).join('\n')); toast('Лог скопирован'); };
+  $('#cCopy', pane).onclick = async () => { const t = await api.call('logs:read', id).catch(() => '') || (S.logs[id] || []).join('\n'); await api.call('clipboard:write', t); toast('Журнал скопирован: вставь его в чат'); };
+  $('#cFile', pane).onclick = () => api.call('logs:reveal', id);
+  $('#cSteps', pane).onchange = e => con.classList.toggle('steps-only', e.target.checked);
   consoleSink = { id, con };
 }
-const fmtLog = l => `<div class="${/ERROR|Exception|FATAL|ОШИБКА/.test(l) ? 'err' : /WARN/.test(l) ? 'warn' : ''}">${esc(l)}</div>`;
+const fmtLog = l => `<div class="${/^\[OneLauncher/.test(l) ? (/ОШИБКА|причина|с ошибкой/.test(l) ? 'ol err' : 'ol') : /ERROR|Exception|FATAL|ОШИБКА/.test(l) ? 'err' : /WARN/.test(l) ? 'warn' : ''}">${esc(l)}</div>`;
 
 function paneInstSettings({ pane }, i) {
   pane.insertAdjacentHTML('beforeend', `
@@ -1126,6 +1128,7 @@ function flushLogs() {
   if (sink && document.body.contains(sink.con)) {
     const lines = logQueue.get(sink.id) || [];
     const c = sink.con, atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 30;
+    c.querySelector('.con-empty')?.remove();
     c.insertAdjacentHTML('beforeend', lines.slice(-1500).map(fmtLog).join(''));
     while (c.childElementCount > 4000) c.firstElementChild.remove();
     if (atBottom) c.scrollTop = c.scrollHeight;

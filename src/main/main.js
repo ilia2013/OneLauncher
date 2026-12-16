@@ -19,6 +19,7 @@ const ygg = require('./yggdrasil');
 const srv = require('./server');
 const four = require('./four');
 const discord = require('./discord');
+const gpu = require('./gpu');
 const lastStart = new Map(); // id -> время последнего запуска, чтобы найти свежий отчёт о краше
 
 // Пути и настройки
@@ -29,7 +30,7 @@ const TMP = path.join(ROOT, 'tmp');
 const SETTINGS_FILE = path.join(ROOT, 'settings.json');
 [ROOT, DATA, INSTANCES, TMP].forEach(d => fs.mkdirSync(d, { recursive: true }));
 
-const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, fullscreen: false, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5', autoFix: false, discordId: '', applyProfile: true, clips: false, clipKey: 'F8', clipLen: 60 };
+const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, fullscreen: false, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5', autoFix: false, discordId: '', applyProfile: true, gpuHigh: true, clips: false, clipKey: 'F8', clipLen: 60 };
 const readJSON = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } };
 const writeJSON = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
 extras.init(ROOT, readJSON, writeJSON);
@@ -226,11 +227,16 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
   const os = require('os');
   if (!extra.safe) {
     step(`OneLauncher ${APP_VERSION} · ${os.type()} ${os.release()} ${os.arch()} · ОЗУ ${Math.round(os.totalmem() / 1073741824)} ГБ (свободно ${Math.round(os.freemem() / 1073741824)} ГБ) · процессор ${os.cpus()[0]?.model || '?'} × ${os.cpus().length}`);
-    step(`Видеокарта: ${(await gpuName()) || 'не определена'}`);
+    const gl = await gpu.list(app);
+    step(`Видеокарта: ${gl.length ? gl.map(g => g.name).join(' + ') : (await gpuName()) || 'не определена'}`);
     step(`Сборка «${inst.name}»: Minecraft ${inst.mcVersion}, ${({ vanilla: 'без модов', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' })[inst.loader] || inst.loader}${inst.loaderVersion ? ' ' + inst.loaderVersion : ''}`);
     try { const md = path.join(gameDir(id), 'mods'); if (inst.loader !== 'vanilla' && fs.existsSync(md)) { const all = fs.readdirSync(md); step(`Модов: ${all.filter(f => f.endsWith('.jar')).length} включено, ${all.filter(f => f.endsWith('.disabled')).length} выключено`); } } catch {}
     if (extra.join) step(`Сразу подключаюсь к ${extra.join}`);
   } else step('Безопасный режим: стандартная Java без своих флагов и без скинов, проверка файлов Java');
+  if (inst.pack?.featured && !extra.safe) {
+    const fp = (featuredCache?.list || readJSON(path.join(__dirname, 'featured.json'), [])).find(x => x.id === inst.pack.featured);
+    if (fp && fp.version === inst.pack.version && applyFeaturedExtras(id, fp)) step(`Сборка ${fp.version}: включены настройки графики и шейдер этой версии`);
+  }
   stepStatus('Подготовка: описание версии игры…');
 
   const vjson = await vanillaJson(inst.mcVersion);
@@ -247,6 +253,13 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
     javaPath = await ensureJava(DATA, vjson.javaVersion?.component, p => ev('progress', p), { repair: !!extra.safe });
     step(`Java: встроенная ${vjson.javaVersion?.component || 'jre-legacy'}, версия ${javaMajor(javaPath) || needJava} · ${javaPath}`);
   } else step(`Java из настроек: ${javaPath} (версия ${javaMajor(javaPath) || 'неизвестна'})`);
+  // ноутбук с двумя видеокартами: просим Windows запускать игру на мощной
+  const gpus = await gpu.list(app);
+  const strong = gpus.find(gpu.isDiscrete);
+  if (process.platform === 'win32' && strong && gpus.length > 1) {
+    if (s.gpuHigh === false) step('Видеокарта для игры: выбирает Windows (в настройках лаунчера выключено «Игра на мощной видеокарте»)');
+    else step(await gpu.preferHigh(javaPath) ? `Видеокарта для игры: ${strong.name} (Windows → «Высокая производительность» для Java)` : 'Не получилось назначить игре мощную видеокарту, сделай это в Параметрах Windows → Дисплей → Графика');
+  }
   stepStatus('Проверяю загрузчик модов…');
   const loaderInfo = (await ensureLoader(inst)) || {};
   const custom = loaderInfo.custom;
@@ -302,9 +315,18 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
   });
   client.on('debug', d => { const t = String(d); if (/Launching with arguments|Using Java|Attempting to download|Failed|Error|error/i.test(t) || t.length < 200) ev('log', t); });
   const tail = [];
+  let gpuSeen = false;
   client.on('data', d => {
     const line = String(d);
     ev('log', line);
+    if (!gpuSeen) {
+      const r = gpu.rendererFromLog(line);
+      if (r) {
+        gpuSeen = true;
+        step(`Игра работает на видеокарте: ${r}`);
+        if (gpu.isIntegratedName(r) && gpus.some(gpu.isDiscrete)) { step('Это встроенная видеокарта, а в ноутбуке есть мощная: FPS будет низким'); ev('gpuwarn', { now: r, strong: gpus.find(gpu.isDiscrete).name }); }
+      }
+    }
     tail.push(line); if (tail.length > 400) tail.shift();
     if (!windowShown && /Backend library|LWJGL version|Setting user|OpenAL initialized|Created: \d+x\d+/.test(line)) { windowShown = true; step(`Игра загружается, окно открылось через ${((Date.now() - t0) / 1000).toFixed(1)} с от нажатия «Играть»`); }
     if (/Sound engine started|Loaded \d+ recipes|Reloading ResourceManager/.test(line) && !gameReady) { gameReady = true; step(`Игра готова через ${((Date.now() - t0) / 1000).toFixed(1)} с`); }
@@ -937,6 +959,38 @@ async function installPackInst(source, meta = {}) {
 }
 h('pack:install', (source, meta) => installPackInst(source, meta || {}));
 
+// Настройки графики, которые задаёт сама сборка (дальность прорисовки и т.п.): ставятся при установке и обновлении
+function applyPackOptions(gd, options) {
+  if (!options || typeof options !== 'object') return 0;
+  const file = path.join(gd, 'options.txt');
+  let lines = [];
+  try { lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean); } catch {}
+  let n = 0;
+  for (const [k, v] of Object.entries(options)) {
+    if (!/^[\w.]+$/.test(k)) continue;
+    const line = `${k}:${v}`, i = lines.findIndex(l => l.startsWith(k + ':'));
+    if (i < 0) { lines.push(line); n++; } else if (lines[i] !== line) { lines[i] = line; n++; }
+  }
+  if (n) fs.writeFileSync(file, lines.join('\n') + '\n');
+  return n;
+}
+// Файлы и настройки, которые сборка ставит поверх (выбранный шейдер, дальность прорисовки).
+// Применяются один раз на каждую версию сборки — даже если её обновил старый лаунчер.
+function applyFeaturedExtras(instId, p) {
+  const inst = loadInst(instId);
+  if (!inst || !p || inst.pack?.applied === p.version) return false;
+  const gd = gameDir(instId), root = path.resolve(gd) + path.sep;
+  for (const [rel, text] of Object.entries(p.files || {})) {
+    const dest = path.resolve(gd, rel);
+    if (!dest.startsWith(root) || typeof text !== 'string') continue;
+    try { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, text); } catch {}
+  }
+  try { applyPackOptions(gd, p.options); } catch {}
+  inst.pack = { ...inst.pack, applied: p.version };
+  saveInst(inst);
+  return true;
+}
+
 // ===== Сборки от OneLauncher: ставятся в один клик =====
 const FEATURED_URL = 'https://raw.githubusercontent.com/ilia2013/OneLauncher/main/packs/featured.json';
 let featuredCache = null;
@@ -965,7 +1019,9 @@ h('featured:install', async id => {
   send('pack:progress', { task: 'Скачиваю сборку', current: 0, total: 1 });
   const zip = await download(p.zip, path.join(TMP, `featured-${id}-${p.version}.zip`), { sha1: p.sha1 });
   try {
-    return await installPackInst({ kind: 'file', path: zip }, { name: p.name, banner: p.banner, icon: p.icon, group: 'Сборки OneLauncher', ram: p.ram, featured: id });
+    const r = await installPackInst({ kind: 'file', path: zip }, { name: p.name, banner: p.banner, icon: p.icon, group: 'Сборки OneLauncher', ram: p.ram, featured: id });
+    applyFeaturedExtras(r.inst.id, p);
+    return { ...r, inst: loadInst(r.inst.id) };
   } finally { fs.rmSync(zip, { force: true }); }
 });
 
@@ -990,8 +1046,10 @@ h('featured:update', async id => {
     const fresh = loadInst(inst.id);
     fresh.pack = { ...fresh.pack, version: p.version, files: [...now] };
     fresh.loaderVersion = r.loaderVersion || fresh.loaderVersion;
+    if (p.ram && (fresh.ramMax || 0) < p.ram) fresh.ramMax = p.ram;
     saveInst(fresh);
-    return { inst: fresh, blocked: r.blocked, removed, version: p.version };
+    applyFeaturedExtras(fresh.id, p);
+    return { inst: loadInst(fresh.id), blocked: r.blocked, removed, version: p.version };
   } finally { fs.rmSync(zip, { force: true }); }
 });
 

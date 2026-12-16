@@ -390,6 +390,7 @@ function openSettings(focusNick = false) {
         <span></span><span class="hint-text" style="text-align:left">Друзья в Discord увидят, во что ты играешь. Как получить ID: открой <a id="dcLink">discord.com/developers</a>, нажми New Application, назови его OneLauncher, скопируй Application ID и вставь сюда. Картинку можно загрузить в Rich Presence → Art Assets с именем <b>logo</b>. <span id="dcState"></span></span>
       </div></div>
       <label class="chk"><input type="checkbox" id="sHide" ${s.closeOnLaunch ? 'checked' : ''}/> Сворачивать лаунчер при запуске игры</label>
+      <label class="chk"><input type="checkbox" id="sGpu" ${s.gpuHigh !== false ? 'checked' : ''}/> Игра на мощной видеокарте (для ноутбуков с двумя видеокартами)</label>
       <div class="row"><span class="grow hint-text" id="sVer">OneLauncher</span><button class="btn" id="sUpd"><i class="ic ic-refresh"></i>Проверить обновления</button></div>`,
     footer: `<span class="grow"></span><button class="btn" data-c>Отмена</button><button class="btn ok" data-s>OK</button>`,
   });
@@ -413,7 +414,7 @@ function openSettings(focusNick = false) {
     S.settings = await safe(() => api.call('settings:set', {
       username: nick, ramMin: 0, ramMax: ram.value(), ...res.value(),
       javaPath: $('#sJava', m.root).value.trim(), jvmArgs: $('#sArgs', m.root).value.trim(),
-      cfApiKey: $('#sCf', m.root).value.trim(), claudeKey: $('#sClaude', m.root).value.trim(), closeOnLaunch: $('#sHide', m.root).checked,
+      cfApiKey: $('#sCf', m.root).value.trim(), claudeKey: $('#sClaude', m.root).value.trim(), closeOnLaunch: $('#sHide', m.root).checked, gpuHigh: $('#sGpu', m.root).checked,
       applyProfile: $('#sProf', m.root).checked, clips: $('#sClips', m.root).checked, clipKey: $('#sClipKey', m.root).value, clipLen: +$('#sClipLen', m.root).value, discordId: $('#sDiscord', m.root).value.trim(),
     }), 'Настройки сохранены');
     renderAccount(); m.close(); renderAiEngine();
@@ -1295,6 +1296,7 @@ api.on('launch:event', ({ id, kind, data }) => {
   if (kind === 'log') pushLog(id, data);
   if (kind === 'started') { progress(null); setStatus(`${name}: игра запущена`); loadInstances().then(resetQbButton); }
   if (kind === 'host') onHost(id, data);
+  if (kind === 'gpuwarn') toast(`${name} запустилась на встроенной видеокарте (${data.now}). Открой Параметры Windows → Система → Дисплей → Графика, найди Java и выбери «Высокая производительность» (${data.strong}), потом перезапусти игру.`, true);
   if (kind === 'closed') {
     if (S.host[id]) onHost(id, null);
     const code = data && typeof data === 'object' ? data.code : data;

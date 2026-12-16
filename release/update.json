@@ -1,9 +1,9 @@
 {
-  "version": "4.3.1",
+  "version": "4.4.0",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "b5ca567edd2eaa7495e042d3ded1b9f0e2f718e6bf8cf3dfced58ae65f8d2714",
+  "sha256": "ddd932ec9707a06066b4ae167a84b1024fdce98ca24dc8675ea31d33d6869474",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Исправлено: пока запущена игра, список друзей и модов мог быть пустым."
+  "notes": "Сборки от OneLauncher: «Мегалофобия» ставится в один клик в «Моих сборках». Моды, которые можно скачать только с сайта, лаунчер теперь качает сам через страницу CurseForge."
 }

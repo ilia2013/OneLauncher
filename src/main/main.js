@@ -909,7 +909,7 @@ h('mr:install', async (instId, projectId, type, versionId) => {
   saveInst(inst);
   return added;
 });
-h('pack:install', async (source, meta = {}) => {
+async function installPackInst(source, meta = {}) {
   // одну и ту же версию модпака второй раз не ставим
   const vid = String(source.versionId || source.fileId || '');
   if (vid) {
@@ -929,9 +929,66 @@ h('pack:install', async (source, meta = {}) => {
     try { inst.pack.files = fs.readdirSync(path.join(gd, 'mods')); } catch {}
     saveInst(inst);
     if (getSettings().applyProfile) { try { four.profileApply(id, { force: true }); } catch {} }
+    if (meta.ram) { inst.ramMax = meta.ram; }
+    if (meta.featured) inst.pack.featured = meta.featured;
+    saveInst(inst);
     return { inst, blocked: r.blocked };
   } catch (e) { fs.rmSync(instDir(id), { recursive: true, force: true }); throw e; }
+}
+h('pack:install', (source, meta) => installPackInst(source, meta || {}));
+
+// ===== Сборки от OneLauncher: ставятся в один клик =====
+const FEATURED_URL = 'https://raw.githubusercontent.com/ilia2013/OneLauncher/main/packs/featured.json';
+let featuredCache = null;
+async function featuredList() {
+  if (featuredCache && Date.now() - featuredCache.t < 10 * 60000) return featuredCache.list;
+  let list;
+  try { list = await getJSON(FEATURED_URL + '?t=' + Math.floor(Date.now() / 600000)); }
+  catch { list = readJSON(path.join(__dirname, 'featured.json'), []); } // без интернета — список из лаунчера
+  featuredCache = { t: Date.now(), list };
+  return list;
+}
+h('featured:list', async () => {
+  const list = await featuredList();
+  const insts = listInstances();
+  return list.map(p => ({ ...p, installed: insts.find(i => i.pack?.featured === p.id)?.id || null }));
 });
+h('featured:install', async id => {
+  const p = (await featuredList()).find(x => x.id === id);
+  if (!p) throw new Error('Сборка не найдена');
+  const have = listInstances().find(i => i.pack?.featured === id);
+  if (have) throw new Error(`«${have.name}» уже установлена`);
+  send('pack:progress', { task: 'Скачиваю сборку', current: 0, total: 1 });
+  const zip = await download(p.zip, path.join(TMP, `featured-${id}-${p.version}.zip`), { sha1: p.sha1 });
+  try {
+    return await installPackInst({ kind: 'file', path: zip }, { name: p.name, banner: p.banner, icon: p.icon, group: 'Сборки OneLauncher', ram: p.ram, featured: id });
+  } finally { fs.rmSync(zip, { force: true }); }
+});
+
+// Мод, который автор разрешил качать только с сайта: открываем страницу CurseForge,
+// игрок нажимает «Скачать» сам, а лаунчер кладёт файл прямо в папку модов сборки
+h('cf:manual', (instId, item) => new Promise((resolve, reject) => {
+  const m = String(item.url || '').match(/^https:\/\/www\.curseforge\.com\/minecraft\/[\w-]+\/[\w-]+\/files\/(\d+)$/);
+  if (!m) return reject(new Error('Неверная ссылка'));
+  const dl = item.url.replace(/\/files\/(\d+)$/, '/download/$1');
+  const w = new BrowserWindow({ width: 1100, height: 760, parent: win, title: `Скачать ${item.name}`, autoHideMenuBar: true, backgroundColor: '#101113',
+    webPreferences: { partition: 'persist:cfweb', contextIsolation: true, sandbox: true } });
+  let done = false;
+  w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\/(www\.)?curseforge\.com\//.test(url)) w.loadURL(url); return { action: 'deny' }; });
+  w.webContents.session.on('will-download', function onDl(_e, itemDl) {
+    if (itemDl.getFilename() !== item.file && !/\.jar$/i.test(itemDl.getFilename())) return;
+    const dir = path.join(gameDir(instId), 'mods'); fs.mkdirSync(dir, { recursive: true });
+    const dest = path.join(dir, path.basename(itemDl.getFilename()));
+    itemDl.setSavePath(dest);
+    itemDl.once('done', (_e2, state) => {
+      w.webContents.session.removeListener('will-download', onDl);
+      if (state === 'completed') { done = true; resolve({ file: path.basename(dest) }); try { w.close(); } catch {} }
+      else reject(new Error('Загрузка прервана'));
+    });
+  });
+  w.on('closed', () => { if (!done) reject(new Error('Окно закрыто до загрузки')); });
+  w.loadURL(dl);
+}));
 h('cf:search', params => content.cfSearch(cfKey(), params));
 h('cf:desc', id => content.cfDescription(cfKey(), id));
 h('cf:installMap', async (instId, map) => {

@@ -1528,3 +1528,24 @@ body.wall-light .stage-shade { background: linear-gradient(180deg, transparent 6
 /* текст на кнопке «Играть» контрастный к цвету акцента (жёлтый — тёмный текст) */
 .bigplay { color: var(--accent-ink); }
 .bigplay.running { color: #fff; }
+/* сборки от OneLauncher */
+#featured:empty { display: none; }
+#featured { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 18px; }
+.ft-card { position: relative; display: flex; align-items: center; gap: 20px; min-height: 170px; padding: 22px 24px; border-radius: calc(16px * var(--rk)); overflow: hidden; isolation: isolate; border: 1px solid var(--line-2); }
+.ft-bg { position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: center 40%; transform: scale(1.03); transition: transform 1.2s var(--ease); }
+.ft-card:hover .ft-bg { transform: scale(1.08); }
+.ft-card::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(8, 8, 10, .92) 0%, rgba(8, 8, 10, .75) 45%, rgba(8, 8, 10, .25) 100%); }
+.ft-ico { width: 84px; height: 84px; border-radius: calc(16px * var(--rk)); flex: none; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.ft-txt { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; color: #f1f2f4; }
+.ft-tag { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-h); }
+.ft-txt b { font-size: 26px; font-weight: 800; letter-spacing: -.01em; }
+.ft-line { font-size: 14px; color: #d5d8de; font-weight: 600; }
+.ft-desc { font-size: 13px; color: #b8bcc5; line-height: 1.5; max-width: 640px; }
+.ft-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.ft-meta .pill { background: rgba(255, 255, 255, .12); color: #e9ecf0; }
+.ft-act { flex: none; }
+.mb-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.mb-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: calc(10px * var(--rk)); background: var(--s2); }
+.mb-row .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mb-ok { display: inline-flex; gap: 6px; align-items: center; color: var(--accent-h); font-weight: 650; }
+.mb-ok .ic { width: 16px; height: 16px; }

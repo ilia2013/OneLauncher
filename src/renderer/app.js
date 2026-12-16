@@ -487,7 +487,36 @@ function renderHome() {
 }
 
 // Мои сборки
+// Сборки от OneLauncher: карточка в «Моих сборках», установка в один клик
+let FEATURED = null;
+async function renderFeatured(force) {
+  const box = $('#featured'); if (!box) return;
+  if (!FEATURED || force) FEATURED = await api.call('featured:list').catch(() => []);
+  box.innerHTML = FEATURED.map(p => `
+    <div class="ft-card" data-f="${esc(p.id)}">
+      <div class="ft-bg" style="background-image:url('${esc(p.banner)}')"></div>
+      <img class="ft-ico" src="${esc(p.icon)}" alt="" decoding="async">
+      <div class="ft-txt"><span class="ft-tag">Сборка от OneLauncher</span><b>${esc(p.name)}</b><span class="ft-line">${esc(p.tagline)}</span>
+        <span class="ft-desc">${esc(p.desc)}</span>
+        <span class="ft-meta"><span class="pill">${esc(p.mc)}</span><span class="pill">${LOADER_NAME[p.loader] || p.loader}</span><span class="pill">${p.mods} модов</span><span class="pill">${esc(p.size)}</span></span></div>
+      <div class="ft-act">${p.installed ? `<button class="btn primary lg" data-fplay="${esc(p.installed)}"><i class="ic ic-play"></i>Играть</button>` : `<button class="btn primary lg" data-finst="${esc(p.id)}"><i class="ic ic-download"></i>Установить</button>`}</div>
+    </div>`).join('');
+}
+$('#featured')?.addEventListener('click', async e => {
+  const pl = e.target.closest('[data-fplay]'); if (pl) { go('instance', { id: pl.dataset.fplay }); return; }
+  const b = e.target.closest('[data-finst]'); if (!b) return;
+  b.disabled = true; b.innerHTML = '<i class="ic ic-download"></i>Ставлю…';
+  setStatus('Ставлю сборку «' + (FEATURED.find(x => x.id === b.dataset.finst)?.name || '') + '»…');
+  try {
+    const r = await api.call('featured:install', b.dataset.finst);
+    progress(null); setStatus('Готово'); await loadInstances(); renderFeatured(true);
+    toast(`«${r.inst.name}» установлена`);
+    if (r.blocked?.length) showBlocked(r.blocked, r.inst.id);
+  } catch (err) { progress(null); setStatus('Ошибка'); toast(err.message, true); b.disabled = false; b.innerHTML = '<i class="ic ic-download"></i>Установить'; }
+});
+
 function renderInstances() {
+  renderFeatured();
   const q = $('#instFilter').value.trim().toLowerCase();
   const groups = [...new Set(S.instances.map(i => i.group).filter(Boolean))];
   const gsel = S.libGroup || '';
@@ -836,7 +865,7 @@ function pagePackBrowser(page, provider, { setName, setIcon, ready }) {
       const source = isMr ? { kind: 'modrinth', versionId: sel.versionId } : { kind: 'curseforge', modId: sel.item.id, fileId: +sel.versionId };
       ready(async meta => {
         const r = await api.call('pack:install', source, { ...meta, icon: meta.icon || sel.item.icon_url, banner: packBanner(sel.item.raw), projectId: sel.item.id });
-        if (r.blocked?.length) showBlocked(r.blocked);
+        if (r.blocked?.length) showBlocked(r.blocked, r.inst?.id);
         return r.inst;
       });
     },
@@ -845,10 +874,23 @@ function pagePackBrowser(page, provider, { setName, setIcon, ready }) {
   b.run();
 }
 
-function showBlocked(list) {
-  const m = dialog({ title: 'Нужно скачать вручную', body: `<div class="hint-text">Авторы этих модов запретили скачивание через сторонние лаунчеры. Скачай их на сайте и положи в папку mods сборки:</div><div class="desc" style="max-height:300px">${list.map(b => `• ${esc(b.name)} — ${b.url ? `<a data-u="${esc(b.url)}">${esc(b.file)}</a>` : esc(b.file)}`).join('<br>')}</div>`, footer: `<span class="grow"></span><button class="btn ok" data-c>OK</button>` });
+function showBlocked(list, instId) {
+  const m = dialog({ title: 'Ещё один шаг', body: `<div class="hint-text">Автор ${list.length > 1 ? 'этих модов' : 'этого мода'} разрешил скачивать его только со своей страницы. Нажми «Скачать»: откроется страница CurseForge, файл скачается и сам ляжет в сборку.</div>
+    <div class="mb-list">${list.map((b, n) => `<div class="mb-row" data-n="${n}"><div class="grow"><b>${esc(b.name)}</b><span class="muted">${esc(b.file)}</span></div>${instId && b.url ? `<button class="btn primary" data-dl="${n}"><i class="ic ic-download"></i>Скачать</button>` : b.url ? `<a data-u="${esc(b.url)}">Открыть страницу</a>` : ''}</div>`).join('')}</div>`,
+    footer: `<span class="grow"></span><button class="btn" data-c>Позже</button>` });
+  let left = list.length;
   $('[data-c]', m.root).onclick = m.close;
-  m.root.addEventListener('click', e => { const a = e.target.closest('[data-u]'); if (a) api.call('open:url', a.dataset.u); });
+  m.root.addEventListener('click', async e => {
+    const a = e.target.closest('[data-u]'); if (a) return api.call('open:url', a.dataset.u);
+    const b = e.target.closest('[data-dl]'); if (!b) return;
+    b.disabled = true; b.innerHTML = '<i class="ic ic-download"></i>Жду загрузку…';
+    try {
+      const r = await api.call('cf:manual', instId, list[+b.dataset.dl]);
+      b.replaceWith(Object.assign(document.createElement('span'), { className: 'mb-ok', innerHTML: '<i class="ic ic-check"></i>Готово' }));
+      toast(`${r.file} добавлен в сборку`);
+      if (--left === 0) { $('[data-c]', m.root).textContent = 'Играть'; $('[data-c]', m.root).classList.add('ok'); $('[data-c]', m.root).onclick = () => { m.close(); go('instance', { id: instId }); }; }
+    } catch (err) { b.disabled = false; b.innerHTML = '<i class="ic ic-download"></i>Скачать'; if (!/закрыто/.test(err.message)) toast(err.message, true); }
+  });
 }
 
 // Редактор сборки
@@ -1365,7 +1407,7 @@ function showCatalog(tab) {
         onAction: async sel => {
           try {
             const r = await api.call('pack:install', { kind: 'modrinth', versionId: sel.versionId }, { name: sel.item.title, icon: sel.item.icon_url, banner: packBanner(sel.item.raw), projectId: sel.item.id });
-            progress(null); if (r.blocked?.length) showBlocked(r.blocked);
+            progress(null); if (r.blocked?.length) showBlocked(r.blocked, r.inst?.id);
             S.selected = r.inst.id; await loadInstances(); toast(`Модпак «${sel.item.title}» установлен`);
           } catch (e) { progress(null); toast(e.message, true); throw e; }
         } });
@@ -1532,7 +1574,7 @@ async function installTopPack(h, btn, versionId) {
     }
     const r = await api.call('pack:install', { kind: 'modrinth', versionId }, { name: h.title, icon: h.icon_url, group: 'Модпаки', banner: packBanner(h), projectId: id });
     progress(null);
-    if (r.blocked?.length) showBlocked(r.blocked);
+    if (r.blocked?.length) showBlocked(r.blocked, r.inst?.id);
     S.selected = r.inst.id; await loadInstances();
     btn.innerHTML = '<i class="ic ic-check"></i>Установлено';
     toast(`«${h.title}» установлен. Он уже в «Сборках», можно играть.`);

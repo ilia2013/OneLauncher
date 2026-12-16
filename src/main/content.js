@@ -81,11 +81,13 @@ async function installProject(inst, gameDir, projectId, type, log = () => {}, fi
 }
 
 // ================= Модпаки =================
-function extractOverrides(zip, gameDir, prefixes) {
+function extractOverrides(zip, gameDir, prefixes, keepExisting = false) {
   for (const entry of zip.getEntries()) {
     for (const prefix of prefixes) {
       if (!entry.entryName.startsWith(prefix) || entry.isDirectory) continue;
       const dest = safeJoin(gameDir, entry.entryName.slice(prefix.length));
+      // при обновлении сборки не трогаем то, что игрок уже настроил (конфиги, выбранный шейдер)
+      if (keepExisting && fs.existsSync(dest)) continue;
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, entry.getData());
     }
@@ -108,7 +110,7 @@ async function unpackMrpack(zip, gameDir, progress) {
   return { mcVersion: deps.minecraft, loader, loaderVersion, name: index.name, packVersion: index.versionId, blocked: [] };
 }
 
-async function unpackCurseforge(zip, gameDir, apiKey, progress) {
+async function unpackCurseforge(zip, gameDir, apiKey, progress, opts = {}) {
   if (!apiKey) throw new Error('Для модпаков CurseForge нужен API-ключ (Настройки → Ключ CurseForge API).');
   const man = JSON.parse(zip.readAsText('manifest.json'));
   const ml = (man.minecraft.modLoaders || []).find(l => l.primary) || man.minecraft.modLoaders?.[0];
@@ -128,6 +130,8 @@ async function unpackCurseforge(zip, gameDir, apiKey, progress) {
   const blocked = [];
   const ok = filesInfo.filter(f => {
     if (f.downloadUrl) return true;
+    // уже скачан вручную раньше — не просим ещё раз
+    if (fs.existsSync(path.join(gameDir, CF_CLASS_FOLDER[classOf[f.modId]] || 'mods', f.fileName))) return false;
     blocked.push({ name: nameOf[f.modId]?.name || f.fileName, file: f.fileName, url: nameOf[f.modId]?.url ? `${nameOf[f.modId].url}/files/${f.id}` : null });
     return false;
   });
@@ -136,15 +140,16 @@ async function unpackCurseforge(zip, gameDir, apiKey, progress) {
     const sha1 = f.hashes?.find(h => h.algo === 1)?.value;
     return download(f.downloadUrl, safeJoin(path.join(gameDir, folder), f.fileName), { sha1 });
   }, (d, t) => progress({ task: 'Скачиваю файлы модпака', current: d, total: t }));
-  extractOverrides(zip, gameDir, [(man.overrides || 'overrides') + '/']);
-  return { mcVersion: man.minecraft.version, loader, loaderVersion, name: man.name, packVersion: man.version, blocked };
+  extractOverrides(zip, gameDir, [(man.overrides || 'overrides') + '/'], !!opts.keepOverrides);
+  const files = filesInfo.map(f => ({ folder: CF_CLASS_FOLDER[classOf[f.modId]] || 'mods', file: f.fileName }));
+  return { mcVersion: man.minecraft.version, loader, loaderVersion, name: man.name, packVersion: man.version, blocked, files };
 }
 
 /**
  * Разворачивает модпак в папку игры. source:
  *   { kind: 'modrinth', versionId } | { kind: 'curseforge', modId, fileId } | { kind: 'file', path }
  */
-async function installPack(source, gameDir, tmpDir, apiKey, progress = () => {}) {
+async function installPack(source, gameDir, tmpDir, apiKey, progress = () => {}, opts = {}) {
   let packPath, temp = false;
   progress({ task: 'Скачиваю модпак', current: 0, total: 1 });
   if (source.kind === 'modrinth') {
@@ -160,7 +165,7 @@ async function installPack(source, gameDir, tmpDir, apiKey, progress = () => {})
   try {
     const zip = new AdmZip(packPath);
     if (zip.getEntry('modrinth.index.json')) return await unpackMrpack(zip, gameDir, progress);
-    if (zip.getEntry('manifest.json')) return await unpackCurseforge(zip, gameDir, apiKey, progress);
+    if (zip.getEntry('manifest.json')) return await unpackCurseforge(zip, gameDir, apiKey, progress, opts);
     throw new Error('Это не модпак: в архиве нет modrinth.index.json или manifest.json.');
   } finally { if (temp) fs.rmSync(packPath, { force: true }); }
 }

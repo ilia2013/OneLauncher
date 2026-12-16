@@ -1,9 +1,9 @@
 {
-  "version": "4.4.0",
+  "version": "4.4.1",
   "electron": "37.10.3",
   "asar": "app.asar",
-  "sha256": "ddd932ec9707a06066b4ae167a84b1024fdce98ca24dc8675ea31d33d6869474",
+  "sha256": "a861c591cc092c5071420a0e18e3e524a8d37471ef98cb7e1afc7da51efe145d",
   "setup": "https://github.com/ilia2013/OneLauncher/raw/main/release/OneLauncher-Setup.exe",
   "setupSha256": "b618b0c70d48c284f3da33ccf386330ec62cce9990789d58c40c952bc51802b2",
-  "notes": "Сборки от OneLauncher: «Мегалофобия» ставится в один клик в «Моих сборках». Моды, которые можно скачать только с сайта, лаунчер теперь качает сам через страницу CurseForge."
+  "notes": "Исправлено: «Мегалофобия» не запускалась (не хватало Citadel и Architectury). На карточке сборки появилась кнопка «Обновить»: докачивает только недостающее, миры и настройки остаются."
 }

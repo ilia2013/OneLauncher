@@ -492,6 +492,8 @@ let FEATURED = null;
 async function renderFeatured(force) {
   const box = $('#featured'); if (!box) return;
   if (!FEATURED || force) FEATURED = await api.call('featured:list').catch(() => []);
+  const upd = FEATURED.find(p => p.update);
+  if (upd && !renderFeatured.told) { renderFeatured.told = true; toast(`Для «${upd.name}» вышло исправление: открой «Мои сборки» и нажми «Обновить»`); }
   box.innerHTML = FEATURED.map(p => `
     <div class="ft-card" data-f="${esc(p.id)}">
       <div class="ft-bg" style="background-image:url('${esc(p.banner)}')"></div>
@@ -499,11 +501,25 @@ async function renderFeatured(force) {
       <div class="ft-txt"><span class="ft-tag">Сборка от OneLauncher</span><b>${esc(p.name)}</b><span class="ft-line">${esc(p.tagline)}</span>
         <span class="ft-desc">${esc(p.desc)}</span>
         <span class="ft-meta"><span class="pill">${esc(p.mc)}</span><span class="pill">${LOADER_NAME[p.loader] || p.loader}</span><span class="pill">${p.mods} модов</span><span class="pill">${esc(p.size)}</span></span></div>
-      <div class="ft-act">${p.installed ? `<button class="btn primary lg" data-fplay="${esc(p.installed)}"><i class="ic ic-play"></i>Играть</button>` : `<button class="btn primary lg" data-finst="${esc(p.id)}"><i class="ic ic-download"></i>Установить</button>`}</div>
+      <div class="ft-act">${p.update
+        ? `<span class="ft-upd">Есть исправление ${esc(p.installedVersion || '')} → ${esc(p.version)}</span><button class="btn primary lg" data-fupd="${esc(p.id)}"><i class="ic ic-refresh"></i>Обновить</button><button class="btn" data-fplay="${esc(p.installed)}">Открыть</button>`
+        : p.installed ? `<button class="btn primary lg" data-fplay="${esc(p.installed)}"><i class="ic ic-play"></i>Играть</button>` : `<button class="btn primary lg" data-finst="${esc(p.id)}"><i class="ic ic-download"></i>Установить</button>`}</div>
     </div>`).join('');
 }
 $('#featured')?.addEventListener('click', async e => {
   const pl = e.target.closest('[data-fplay]'); if (pl) { go('instance', { id: pl.dataset.fplay }); return; }
+  const up = e.target.closest('[data-fupd]');
+  if (up) {
+    up.disabled = true; up.innerHTML = '<i class="ic ic-refresh"></i>Обновляю…';
+    setStatus('Обновляю сборку…');
+    try {
+      const r = await api.call('featured:update', up.dataset.fupd);
+      progress(null); setStatus('Готово'); await loadInstances(); renderFeatured(true);
+      toast(`«${r.inst.name}» обновлена до ${r.version}. Миры и настройки на месте.`);
+      if (r.blocked?.length) showBlocked(r.blocked, r.inst.id);
+    } catch (err) { progress(null); setStatus('Ошибка'); toast(err.message, true); up.disabled = false; up.innerHTML = '<i class="ic ic-refresh"></i>Обновить'; }
+    return;
+  }
   const b = e.target.closest('[data-finst]'); if (!b) return;
   b.disabled = true; b.innerHTML = '<i class="ic ic-download"></i>Ставлю…';
   setStatus('Ставлю сборку «' + (FEATURED.find(x => x.id === b.dataset.finst)?.name || '') + '»…');

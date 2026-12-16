@@ -926,7 +926,7 @@ async function installPackInst(source, meta = {}) {
     let icon = meta.icon || null;
     if (meta.iconPath) icon = copyIcon(id, meta.iconPath);
     const inst = { id, name: meta.name || r.name || 'Модпак', mcVersion: r.mcVersion, loader: r.loader, loaderVersion: r.loaderVersion, icon, group: meta.group || '', created: Date.now(), playTime: 0, content: {}, banner: /^https:\/\//.test(meta.banner || '') ? meta.banner : null, pack: { source: source.kind, version: r.packVersion || null, versionId: vid || null, projectId: meta.projectId || null } };
-    try { inst.pack.files = fs.readdirSync(path.join(gd, 'mods')); } catch {}
+    try { inst.pack.files = r.files ? r.files.map(f => f.file) : fs.readdirSync(path.join(gd, 'mods')); } catch {}
     saveInst(inst);
     if (getSettings().applyProfile) { try { four.profileApply(id, { force: true }); } catch {} }
     if (meta.ram) { inst.ramMax = meta.ram; }
@@ -951,7 +951,11 @@ async function featuredList() {
 h('featured:list', async () => {
   const list = await featuredList();
   const insts = listInstances();
-  return list.map(p => ({ ...p, installed: insts.find(i => i.pack?.featured === p.id)?.id || null }));
+  return list.map(p => {
+    const inst = insts.find(i => i.pack?.featured === p.id);
+    const cur = inst?.pack?.version || null;
+    return { ...p, installed: inst?.id || null, installedVersion: cur, update: !!inst && cur !== p.version };
+  });
 });
 h('featured:install', async id => {
   const p = (await featuredList()).find(x => x.id === id);
@@ -962,6 +966,32 @@ h('featured:install', async id => {
   const zip = await download(p.zip, path.join(TMP, `featured-${id}-${p.version}.zip`), { sha1: p.sha1 });
   try {
     return await installPackInst({ kind: 'file', path: zip }, { name: p.name, banner: p.banner, icon: p.icon, group: 'Сборки OneLauncher', ram: p.ram, featured: id });
+  } finally { fs.rmSync(zip, { force: true }); }
+});
+
+// Обновление установленной сборки: докачиваем только новые и изменённые файлы,
+// убираем моды, которых нет в новой версии; миры, настройки и моды игрока не трогаем
+h('featured:update', async id => {
+  const p = (await featuredList()).find(x => x.id === id);
+  const inst = listInstances().find(i => i.pack?.featured === id);
+  if (!p || !inst) throw new Error('Сборка не найдена');
+  if (running.has(inst.id)) throw new Error('Сначала закрой игру');
+  const gd = gameDir(inst.id);
+  send('pack:progress', { task: 'Скачиваю обновление', current: 0, total: 1 });
+  const zip = await download(p.zip, path.join(TMP, `featured-${id}-${p.version}.zip`), { sha1: p.sha1 });
+  try {
+    const r = await content.installPack({ kind: 'file', path: zip }, gd, TMP, cfKey(), x => send('pack:progress', x), { keepOverrides: true });
+    const now = new Set((r.files || []).map(f => f.file));
+    let removed = 0;
+    for (const f of inst.pack.files || []) {
+      // убираем только то, что раньше ставила сама сборка и чего больше нет в её списке
+      if (!now.has(f) && /\.jar$/.test(f)) { try { fs.renameSync(path.join(gd, 'mods', f), path.join(gd, 'mods', f + '.disabled')); removed++; } catch {} }
+    }
+    const fresh = loadInst(inst.id);
+    fresh.pack = { ...fresh.pack, version: p.version, files: [...now] };
+    fresh.loaderVersion = r.loaderVersion || fresh.loaderVersion;
+    saveInst(fresh);
+    return { inst: fresh, blocked: r.blocked, removed, version: p.version };
   } finally { fs.rmSync(zip, { force: true }); }
 });
 

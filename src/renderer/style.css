@@ -1549,3 +1549,5 @@ body.wall-light .stage-shade { background: linear-gradient(180deg, transparent 6
 .mb-row .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mb-ok { display: inline-flex; gap: 6px; align-items: center; color: var(--accent-h); font-weight: 650; }
 .mb-ok .ic { width: 16px; height: 16px; }
+.ft-act { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.ft-upd { font-size: 12px; font-weight: 650; color: #ffd27a; text-align: center; }

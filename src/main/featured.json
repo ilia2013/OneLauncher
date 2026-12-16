@@ -2,17 +2,17 @@
   {
     "id": "megalophobia",
     "name": "Мегалофобия",
-    "version": "1.1",
+    "version": "1.1.1",
     "tagline": "Хоррор с гигантскими монстрами",
     "desc": "Исследуй мир и фотографируй гигантские загадочные явления. Rolling Giant, Siren Head, титаны, останки великанов, кровавая луна, драконы. Голосовой чат и игра с друзьями.",
     "mc": "1.20.1",
     "loader": "forge",
-    "mods": 61,
+    "mods": 63,
     "size": "≈380 МБ",
     "ram": 6144,
     "icon": "https://media.forgecdn.net/avatars/2264/824/639318633330028252.png",
     "banner": "https://media.forgecdn.net/attachments/2244/256/2026-11-19_21-18-47-jpg.jpg",
-    "zip": "https://raw.githubusercontent.com/ilia2013/OneLauncher/main/packs/megalophobia-1.1.zip",
-    "sha1": "628c739c1def214cd78eaa0040dbd9b4ae50b54f"
+    "zip": "https://raw.githubusercontent.com/ilia2013/OneLauncher/main/packs/megalophobia-1.1.1.zip",
+    "sha1": "d3d8aba74d42d83c4422a4398bb229e52a59402c"
   }
 ]

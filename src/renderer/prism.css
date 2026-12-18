@@ -1,0 +1,402 @@
+/* OneLauncher: внешний вид Prism Launcher (Qt Fusion). Цвета считаются в core.js по формулам Fusion. */
+:root {
+  --window: #313131; --wtext: #fff; --base: #222; --alt: #2a2a2a; --text: #fff; --hl: #96db59; --hltext: #000;
+  --font: "Segoe UI", "Noto Sans", "DejaVu Sans", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { font: 12px var(--font); color: var(--wtext); background: var(--window); user-select: none; cursor: default; -webkit-font-smoothing: subpixel-antialiased; }
+input, textarea, button, select { font: inherit; color: inherit; }
+a { color: var(--link); }
+[hidden] { display: none !important; }
+b, strong { font-weight: 600; }
+
+/* ===== Иконки (тема flat / flat_white из Prism) ===== */
+.ico { display: inline-block; width: 16px; height: 16px; flex: none; background: var(--icon); -webkit-mask: var(--src) center / contain no-repeat; vertical-align: middle; }
+.ico.i24 { width: 24px; height: 24px; }
+.ico.i32 { width: 32px; height: 32px; }
+.ico.i48 { width: 48px; height: 48px; }
+
+/* ===== Полосы прокрутки Fusion (14 px, со стрелками) ===== */
+::-webkit-scrollbar { width: 14px; height: 14px; background: linear-gradient(90deg, var(--sb-g1), var(--sb-g2) 10%, var(--sb-g2) 90%, var(--sb-g1)); }
+::-webkit-scrollbar:horizontal { background: linear-gradient(180deg, var(--sb-g1), var(--sb-g2) 10%, var(--sb-g2) 90%, var(--sb-g1)); }
+::-webkit-scrollbar-track { box-shadow: inset 1px 0 rgba(0,0,0,.25); }
+::-webkit-scrollbar-thumb { background: linear-gradient(90deg, var(--sb-h1), var(--sb-h2)); border: 1px solid var(--outline); min-height: 26px; }
+::-webkit-scrollbar-thumb:horizontal { background: linear-gradient(180deg, var(--sb-h1), var(--sb-h2)); min-width: 26px; }
+::-webkit-scrollbar-thumb:hover { background: linear-gradient(90deg, var(--sb-hh1), var(--sb-hh2)); }
+::-webkit-scrollbar-button:single-button { display: block; width: 14px; height: 14px; background-color: var(--sb-g2); background-repeat: no-repeat; background-position: center; background-size: 7px; }
+::-webkit-scrollbar-button:single-button:vertical:decrement { background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0.5 6h7L4 2z" fill="%23bbb"/></svg>'); }
+::-webkit-scrollbar-button:single-button:vertical:increment { background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0.5 2h7L4 6z" fill="%23bbb"/></svg>'); }
+::-webkit-scrollbar-button:single-button:horizontal:decrement { background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M6 0.5v7L2 4z" fill="%23bbb"/></svg>'); }
+::-webkit-scrollbar-button:single-button:horizontal:increment { background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M2 0.5v7L6 4z" fill="%23bbb"/></svg>'); }
+.light ::-webkit-scrollbar-button:single-button { filter: invert(.7); }
+::-webkit-scrollbar-corner { background: var(--window); }
+
+/* ===== Кнопки (QPushButton Fusion) ===== */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 23px; min-width: 75px; padding: 0 8px; border: 1px solid var(--outline); border-radius: 2px;
+  background: linear-gradient(var(--btn-n1), var(--btn-n2)); box-shadow: inset 0 0 0 1px var(--inner); color: var(--wtext); white-space: nowrap; outline: none; }
+.btn:hover { background: linear-gradient(var(--btn-h1), var(--btn-h2)); }
+.btn:active, .btn.down { background: var(--btn-down); }
+.btn.def { border-color: var(--hlo); background: linear-gradient(color-mix(in srgb, var(--btn-def), white 12%), var(--btn-def)); }
+.btn:focus-visible { border-color: var(--hlo); }
+.btn:disabled, .btn.disabled { color: var(--dis); border-color: color-mix(in srgb, var(--outline), white 8%); pointer-events: none; }
+.btn .ico { width: 16px; height: 16px; }
+.btn.small { min-width: 0; padding: 0 6px; }
+.btn.menu::after, .btn.has-menu::after { content: ''; width: 7px; height: 7px; margin-left: 4px; background: var(--wtext); -webkit-mask: url(icons/arrow-down.svg) center / contain no-repeat; }
+
+/* Кнопка с отдельной стрелкой меню (QToolButton MenuButtonPopup) */
+.splitbtn { display: inline-flex; }
+.splitbtn > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.splitbtn > .btn.arrow { min-width: 16px; width: 16px; padding: 0; border-left: none; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.splitbtn > .btn.arrow::after { content: ''; width: 7px; height: 7px; background: var(--wtext); -webkit-mask: url(icons/arrow-down.svg) center / contain no-repeat; }
+
+/* ===== Поля ввода (QLineEdit) ===== */
+.le, input.le, textarea.le { height: 23px; padding: 1px 4px; border: 1px solid var(--outline); border-radius: 2px; background: var(--base); color: var(--text); outline: none; box-shadow: inset 0 1px rgba(0,0,0,.07); user-select: text; }
+textarea.le { height: auto; resize: none; padding: 3px 4px; font: var(--console-size, 10pt) var(--console-font, Consolas); line-height: 1.35; }
+.le:focus { border-color: var(--hlo); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hlo), transparent 84%); }
+.le:disabled { color: var(--dis); }
+.le::placeholder { color: color-mix(in srgb, var(--text), transparent 55%); }
+::selection { background: var(--hl); color: var(--hltext); }
+
+/* ===== Флажок и переключатель (QCheckBox / QRadioButton) ===== */
+input[type=checkbox], input[type=radio] { -webkit-appearance: none; appearance: none; flex: none; margin: 0; width: 13px; height: 13px; border: 1px solid var(--cb-border); background: linear-gradient(var(--cb-top), var(--base) 15%, var(--base)); position: relative; outline: none; vertical-align: -2px; }
+input[type=radio] { border-radius: 50%; border-color: color-mix(in srgb, var(--window), black 33%); background: var(--base); }
+input[type=checkbox]:active, input[type=radio]:active { background: var(--pressed); }
+input[type=checkbox]:checked::after { content: ''; position: absolute; inset: 0; background: var(--check); -webkit-mask: url(icons/check.svg) center / 11px no-repeat; }
+input[type=radio]:checked::after { content: ''; position: absolute; inset: 2.5px; border-radius: 50%; background: color-mix(in srgb, var(--check), transparent 25%); }
+input[type=checkbox]:disabled, input[type=radio]:disabled { opacity: .5; }
+input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { border-color: var(--hlo); }
+.chk { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.chk.dis { color: var(--dis); }
+
+/* ===== Выпадающий список (QComboBox) ===== */
+.combo { position: relative; display: inline-flex; align-items: center; height: 23px; min-width: 60px; padding: 0 22px 0 6px; border: 1px solid var(--outline); border-radius: 2px;
+  background: linear-gradient(var(--btn-n1), var(--btn-n2)); box-shadow: inset 0 0 0 1px var(--inner); outline: none; white-space: nowrap; overflow: hidden; }
+.combo:hover { background: linear-gradient(var(--btn-h1), var(--btn-h2)); }
+.combo:focus-visible { border-color: var(--hlo); }
+.combo.down { background: var(--btn-down); }
+.combo .combo-t { overflow: hidden; text-overflow: ellipsis; }
+.combo .combo-arrow { position: absolute; right: 0; top: 0; bottom: 0; width: 18px; }
+.combo .combo-arrow::after { content: ''; position: absolute; left: 4px; top: calc(50% - 4px); width: 8px; height: 8px; background: var(--wtext); -webkit-mask: url(icons/arrow-down.svg) center / contain no-repeat; }
+.combo.editable { padding: 0; background: var(--base); box-shadow: inset 0 1px rgba(0,0,0,.07); }
+.combo.editable .combo-in { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; padding: 0 22px 0 4px; outline: none; color: var(--text); user-select: text; }
+.combo.editable .combo-arrow { background: linear-gradient(var(--btn-n1), var(--btn-n2)); border-left: 1px solid var(--outline); }
+.combo.editable:focus-within { border-color: var(--hlo); }
+.combo.disabled { color: var(--dis); pointer-events: none; }
+.combo.disabled .combo-arrow::after { background: var(--dis); }
+
+/* ===== Счётчик (QSpinBox) ===== */
+.spin { position: relative; display: inline-flex; height: 23px; border: 1px solid var(--outline); border-radius: 2px; background: var(--base); }
+.spin:focus-within { border-color: var(--hlo); }
+.spin input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0 4px; outline: none; color: var(--text); user-select: text; }
+.spin .spin-b { display: flex; flex-direction: column; width: 16px; border-left: 1px solid var(--outline); }
+.spin .spin-b b { flex: 1; background: linear-gradient(var(--btn-n1), var(--btn-n2)); position: relative; }
+.spin .spin-b b:hover { background: linear-gradient(var(--btn-h1), var(--btn-h2)); }
+.spin .spin-b b:active { background: var(--btn-down); }
+.spin .spin-b b + b { border-top: 1px solid var(--outline); }
+.spin .spin-b b::after { content: ''; position: absolute; inset: 0; background: var(--wtext); -webkit-mask: url(icons/arrow-up.svg) center / 7px no-repeat; }
+.spin .spin-b b.dn::after { -webkit-mask-image: url(icons/arrow-down.svg); }
+
+/* ===== Ползунок (QSlider) ===== */
+input[type=range] { -webkit-appearance: none; appearance: none; height: 18px; background: transparent; margin: 0; }
+input[type=range]::-webkit-slider-runnable-track { height: 5px; border: 1px solid var(--outline); border-radius: 2px; background: linear-gradient(var(--sb-g1), var(--sb-g2)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; margin-top: -6px; border: 1px solid var(--outline); border-radius: 2px; background: linear-gradient(var(--btn-n1), var(--btn-n2)); box-shadow: inset 0 0 0 1px var(--inner); }
+input[type=range]:hover::-webkit-slider-thumb { background: linear-gradient(var(--btn-h1), var(--btn-h2)); }
+
+/* ===== Группа (QGroupBox: жирный заголовок, рамка Fusion) ===== */
+.gb { position: relative; margin: 8px 0 0; padding: 14px 9px 9px; border: 1px solid var(--frame-gb); border-radius: 4px; box-shadow: inset 0 1px var(--frame-gb-l); }
+.gb > .gb-t { position: absolute; top: -8px; left: 7px; padding: 0 2px; background: var(--window); font-weight: 600; display: flex; align-items: center; gap: 5px; }
+.gb + .gb { margin-top: 14px; }
+.gb .row { display: flex; align-items: center; gap: 6px; min-height: 25px; }
+.gb .row + .row { margin-top: 3px; }
+.gb .row > label:first-child { min-width: 150px; }
+.gb.checkable.off > *:not(.gb-t) { opacity: .5; pointer-events: none; }
+.note { color: color-mix(in srgb, var(--wtext), transparent 30%); }
+.warn-t { color: #f5c211; }
+
+/* ===== Вкладки (QTabWidget) ===== */
+.qtabs { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.qtab-bar { display: flex; padding-left: 2px; position: relative; z-index: 1; }
+.qtab { height: 24px; padding: 0 12px; margin-right: -1px; border: 1px solid var(--outline); border-bottom: none; border-radius: 3px 3px 0 0; background: linear-gradient(var(--btn-n2), color-mix(in srgb, var(--btn-n2), black 8%)); color: var(--wtext); margin-top: 2px; outline: none; }
+.qtab:hover:not(.on) { background: linear-gradient(var(--btn-h1), var(--btn-n2)); }
+.qtab.on { background: var(--tabframe); margin-top: 0; height: 26px; margin-bottom: -1px; position: relative; z-index: 2; }
+.qtab-frame { flex: 1; min-height: 0; border: 1px solid var(--outline); background: var(--tabframe); border-radius: 0 2px 2px 2px; display: flex; flex-direction: column; }
+.qtab-pane { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+.qtab-frame .gb > .gb-t { background: var(--tabframe); }
+
+/* ===== Меню (QMenu Fusion) ===== */
+.qmenu { position: fixed; z-index: 1000; min-width: 120px; max-height: 100vh; overflow-y: auto; padding: 0; background: var(--menu-bg); border: 1px solid var(--menu-border); color: var(--text); outline: none; box-shadow: 1px 2px 6px rgba(0,0,0,.35); }
+.qm-item { display: flex; align-items: center; height: 23px; padding: 0 12px 0 6px; white-space: nowrap; border: 1px solid transparent; }
+.qm-item .qm-ic { width: 0; display: inline-flex; justify-content: center; align-items: center; }
+.qmenu.has-icons .qm-item .qm-ic { width: 22px; margin-right: 4px; }
+.qm-item .qm-ic img { width: 16px; height: 16px; image-rendering: pixelated; }
+.qm-item .qm-t { flex: 1; padding-right: 18px; }
+.qm-item .qm-sc { opacity: .75; }
+.qm-item.on { background: var(--hl); color: var(--hltext); border-color: var(--hlo); }
+.qm-item.on .ico { background: var(--hltext); }
+.qm-item.dis { color: var(--dis); }
+.qm-item.dis .ico { opacity: .45; }
+.qm-check { width: 13px; height: 13px; background: currentColor; -webkit-mask: url(icons/check.svg) center / 12px no-repeat; }
+.qm-radio { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.qm-arrow { width: 8px; height: 8px; background: currentColor; -webkit-mask: url(icons/arrow-right.svg) center / contain no-repeat; margin-right: -6px; }
+.qm-sep { height: 9px; position: relative; display: flex; align-items: center; padding: 0 5px; }
+.qm-sep::before { content: ''; flex: 1; border-top: 1px solid rgba(0,0,0,.3); }
+.light .qm-sep::before { border-top-color: rgba(0,0,0,.18); }
+.qm-sep span { order: -1; padding-right: 5px; opacity: .8; }
+
+/* ===== Подсказка (QToolTip) ===== */
+.qtip { position: fixed; z-index: 2000; max-width: 420px; padding: 2px 4px; background: var(--tip); color: var(--tiptext); border: 1px solid var(--tiptext); white-space: pre-wrap; pointer-events: none; }
+
+/* ===== Панели инструментов (QToolBar Fusion) ===== */
+.toolbar { display: flex; align-items: center; flex: none; padding: 2px; gap: 1px; background: linear-gradient(var(--tb1), var(--tb2)); position: relative; }
+.toolbar.top { box-shadow: inset 0 1px rgba(255,255,255,.35), inset 0 -1px rgba(255,255,255,.35), inset 0 -2px rgba(0,0,0,.235); padding-bottom: 3px; }
+.light .toolbar.top { box-shadow: inset 0 -1px rgba(0,0,0,.12); }
+.toolbar.bottom { box-shadow: inset 0 -2px rgba(0,0,0,.235); padding-bottom: 3px; }
+.toolbar.vertical { flex-direction: column; align-items: stretch; background: linear-gradient(90deg, var(--tb1), var(--tb2)); }
+.toolbar .grip { flex: none; width: 9px; align-self: stretch; margin-right: 1px;
+  background-image: radial-gradient(circle at 1px 1px, rgba(255,255,255,.35) 0.8px, transparent 1.1px); background-size: 3px 3px; background-position: 2px center; background-repeat: repeat-y; mask: linear-gradient(transparent calc(50% - 10px), #000 calc(50% - 10px), #000 calc(50% + 10px), transparent calc(50% + 10px)); }
+.light .toolbar .grip { background-image: radial-gradient(circle at 1px 1px, rgba(0,0,0,.35) 0.8px, transparent 1.1px); }
+.toolbar.vertical .grip { width: auto; height: 9px; margin: 0 0 1px; background-repeat: repeat-x; background-position: center 2px; mask: linear-gradient(90deg, transparent calc(50% - 10px), #000 calc(50% - 10px), #000 calc(50% + 10px), transparent calc(50% + 10px)); }
+body.locked .toolbar .grip { display: none; }
+.tb { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 5px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: var(--wtext); white-space: nowrap; outline: none; position: relative; }
+.toolbar.small .tb, .widebar .tb { height: 24px; }
+.tb:hover:not(.disabled) { border-color: var(--outline); background: linear-gradient(var(--btn-h1), var(--btn-h2)); box-shadow: inset 0 0 0 1px var(--inner); }
+.tb:active:not(.disabled), .tb.down, .tb.checked { border-color: var(--outline); background: var(--btn-down); box-shadow: inset 0 0 0 1px var(--inner); }
+.tb.disabled { color: var(--dis); }
+.tb.disabled .ico { opacity: .45; }
+.tb .tb-mi { width: 7px; height: 7px; background: var(--wtext); -webkit-mask: url(icons/arrow-down.svg) center / contain no-repeat; margin-left: 1px; align-self: flex-end; margin-bottom: 4px; }
+.tb.text-only { justify-content: flex-start; padding: 0 6px; }
+.toolbar.vertical .tb { justify-content: flex-start; }
+.tb-sep { flex: none; width: 6px; align-self: stretch; margin: 6px 1px; position: relative; }
+.tb-sep::before { content: ''; position: absolute; left: 2px; top: 0; bottom: 0; border-left: 1px solid var(--sep-d); border-right: 1px solid var(--sep-l); }
+.toolbar.vertical .tb-sep { width: auto; height: 6px; margin: 1px 6px; }
+.toolbar.vertical .tb-sep::before { left: 0; right: 0; top: 2px; bottom: auto; border: 0; border-top: 1px solid var(--sep-d); border-bottom: 1px solid var(--sep-l); }
+.tb-spacer { flex: 1; }
+.widebar { padding: 0 0 0 4px; background: none !important; box-shadow: none !important; gap: 0; }
+.widebar .tb { padding: 0 8px; }
+
+/* ===== Строка состояния (QStatusBar) ===== */
+.statusbar { flex: none; display: flex; align-items: center; height: 22px; padding: 0 4px 0 6px; gap: 10px; background: var(--window); }
+.statusbar .st-l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.statusbar .st-c { white-space: nowrap; }
+.statusbar .grip-size { width: 12px; height: 12px; align-self: flex-end; margin-bottom: 2px; background: linear-gradient(135deg, transparent 50%, rgba(255,255,255,.2) 50%, transparent 60%, transparent 70%, rgba(255,255,255,.2) 70%, transparent 80%); }
+
+/* ===== Виды списков (QListView / QTreeView) ===== */
+.qview { background: var(--base); color: var(--text); border: 1px solid var(--outline-l); outline: none; overflow: auto; position: relative; }
+.qview:focus { border-color: var(--outline-l); }
+.qview-empty { position: absolute; inset: 40px 10px auto; text-align: center; opacity: .6; pointer-events: none; }
+.qtree table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.qtree thead th { position: sticky; top: 0; z-index: 1; height: 22px; padding: 0 6px; text-align: left; font-weight: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: linear-gradient(var(--hdr1), var(--hdr-mid1) 50%, var(--hdr-mid2) 50.1%, var(--hdr2) 92%, var(--hdr-end)); box-shadow: inset 0 1px var(--inner), inset 0 -1px var(--outline), inset -1px 0 rgba(0,0,0,.157), inset -2px 0 var(--inner); }
+.qtree thead th:last-child { box-shadow: inset 0 1px var(--inner), inset 0 -1px var(--outline); }
+.qtree thead th .sort { display: none; float: right; width: 8px; height: 22px; background: var(--wtext); -webkit-mask: url(icons/arrow-up.svg) center / 7px no-repeat; }
+.qtree thead th.asc .sort, .qtree thead th.desc .sort { display: block; }
+.qtree thead th.desc .sort { -webkit-mask-image: url(icons/arrow-down.svg); }
+.qtree tbody td { height: 22px; padding: 1px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.qtree tbody td img.row-ic { width: 16px; height: 16px; vertical-align: -4px; margin-right: 5px; object-fit: contain; }
+.qtree tbody td img.row-ic24 { width: 24px; height: 24px; vertical-align: middle; margin-right: 6px; object-fit: contain; border-radius: 2px; }
+.qtree tbody td .qcb { margin-right: 6px; vertical-align: -2px; }
+.qtree.alt tbody tr:nth-child(even) { background: var(--alt); }
+.qtree tbody tr.sel, .qtree.alt tbody tr.sel { background: var(--hl); color: var(--hltext); }
+.qtree tbody tr.sel a { color: var(--hltext); }
+.qtree tbody tr.dim td { color: color-mix(in srgb, currentColor, transparent 45%); }
+.qlist { padding: 1px 0; }
+.ql-item { display: flex; align-items: center; gap: 6px; min-height: 22px; padding: 2px 5px; white-space: nowrap; }
+.ql-item .ql-t { overflow: hidden; text-overflow: ellipsis; }
+.ql-item .ql-img { object-fit: contain; border-radius: 2px; }
+.ql-item.sel { background: var(--hl); color: var(--hltext); }
+.ql-item.sel .ico { background: var(--hltext); }
+.ql-item.dim { opacity: .55; }
+.qview.pages { flex: none; width: max-content; min-width: 120px; padding: 0; overflow-x: hidden; }
+.qview.pages .ql-item { min-height: 32px; padding: 2px 9px 2px 4px; gap: 6px; }
+.qview.pages .ql-item .ico { width: 24px; height: 24px; }
+
+/* Рамка с информацией о моде (InfoFrame) */
+.infoframe { display: flex; gap: 8px; padding: 6px; border: 1px solid var(--outline-l); background: var(--window); min-height: 58px; }
+.infoframe .if-icon { width: 44px; height: 44px; object-fit: contain; flex: none; }
+.infoframe .if-name { font-weight: 600; margin-bottom: 2px; user-select: text; }
+.infoframe .if-desc { user-select: text; max-height: 60px; overflow: auto; }
+
+/* Разделитель (QSplitter) */
+.qsplit { display: flex; min-height: 0; min-width: 0; flex: 1; }
+.qsplit.v { flex-direction: column; }
+.qsplit > :last-child { flex: 1; min-width: 0; min-height: 0; }
+.qsplit-h { flex: none; width: 5px; cursor: col-resize; }
+.qsplit.v > .qsplit-h { width: auto; height: 5px; cursor: row-resize; }
+
+/* Полоса прогресса (QProgressBar Fusion) */
+.qprog { position: relative; height: 18px; border: 1px solid var(--outline); border-radius: 2px; background: var(--base); overflow: hidden; text-align: center; line-height: 16px; }
+.qprog > i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(color-mix(in srgb, var(--hl), white 12%), var(--hl)); border-right: 1px solid var(--hlo); }
+.qprog > span { position: relative; }
+.qprog.busy > i { width: 30% !important; animation: qbusy 1.2s linear infinite; }
+@keyframes qbusy { from { left: -30%; } to { left: 100%; } }
+
+/* ===== Главное окно ===== */
+#app { display: flex; flex-direction: column; height: 100%; }
+.menubar { display: flex; height: 22px; padding: 0 2px; background: linear-gradient(var(--tb1), var(--tb2)); }
+.menubar > button { border: 0; background: none; padding: 0 7px; color: var(--wtext); }
+.menubar > button:hover, .menubar > button.down { background: var(--hl); color: var(--hltext); }
+.mw-body { flex: 1; min-height: 0; display: flex; }
+.iv-wrap { flex: 1; min-width: 0; position: relative; background: var(--base); border: 1px solid var(--outline-l); overflow: hidden; }
+.iv-wrap .cat { position: absolute; right: 0; bottom: 0; max-width: 100%; max-height: 100%; object-fit: contain; object-position: right bottom; pointer-events: none; }
+.iv-wrap .cat[data-fit="fill"] { width: 100%; height: 100%; }
+.iv-wrap .cat[data-fit="stretch"] { width: 100%; height: 100%; object-fit: fill; }
+.instview { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; outline: none; }
+.instview .iv-content { position: relative; padding: 0 5px 8px; }
+.iv-group { position: relative; }
+.iv-head { position: relative; height: 26px; display: flex; align-items: center; color: color-mix(in srgb, var(--text), transparent 40%); font-weight: 700; padding-top: 7px; }
+.iv-head .arrow { width: 14px; height: 14px; margin: 0 4px 0 7px; flex: none; }
+.iv-head .arrow svg { display: block; }
+.iv-head .t { white-space: nowrap; padding-right: 10px; }
+.iv-head .line { flex: 1; height: 0; border-top: 2px solid color-mix(in srgb, var(--text), transparent 95%); margin: 0 3px 0 0; transform: translateY(1px); }
+.iv-items { display: flex; flex-wrap: wrap; gap: 5px; padding: 5px 0 0; align-items: flex-start; }
+.iv-group.collapsed .iv-items { display: none; }
+.iv-item { width: 100px; position: relative; display: flex; flex-direction: column; align-items: center; }
+.iv-item .iv-ic { width: 48px; height: 48px; object-fit: contain; display: block; margin-bottom: 5px; }
+.iv-item .iv-t { width: 100%; padding: 3px 3px 3px; text-align: center; color: var(--text); background: var(--item-bg); overflow-wrap: anywhere; line-height: 15px; min-height: 21px; }
+.iv-item.sel .iv-t { background: var(--hl); color: var(--hltext); }
+.iv-item .badge { position: absolute; top: 0; right: 0; width: 24px; height: 24px; }
+.iv-item.renaming .iv-t { padding: 0; background: none; }
+.iv-item.renaming textarea { width: 100%; min-height: 21px; resize: none; text-align: center; font: inherit; }
+.iv-item.drop-target .iv-t, .iv-group.drop-target > .iv-head { outline: 1px dashed var(--hl); }
+.iv-welcome { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 10px; border-radius: 5px; background: var(--wtext); color: color-mix(in srgb, var(--base), transparent 25%); font: 700 20pt var(--font); text-align: center; white-space: pre-line; }
+
+/* Панель сборки справа */
+.inst-tb { width: 150px; min-width: 120px; padding: 2px; }
+.inst-tb .inst-info { display: flex; flex-direction: column; align-items: stretch; padding: 0 2px; }
+.inst-tb .inst-icon { height: 84px; border: 1px solid transparent; border-radius: 2px; background: none; display: flex; align-items: center; justify-content: center; padding: 0; }
+.inst-tb .inst-icon:hover:not(:disabled) { border-color: var(--outline); background: linear-gradient(var(--btn-h1), var(--btn-h2)); }
+.inst-tb .inst-icon img { width: 80px; height: 80px; object-fit: contain; }
+.inst-tb .inst-name { text-align: center; padding: 4px 2px; overflow-wrap: anywhere; min-height: 24px; border: 1px solid transparent; }
+.inst-tb .inst-name input { width: 100%; text-align: center; }
+.inst-tb.disabled .tb, .inst-tb.disabled .inst-name { color: var(--dis); pointer-events: none; }
+.inst-tb.disabled .ico { opacity: .45; }
+.inst-tb .tb { height: 24px; }
+
+/* Новости снизу */
+.news-tb .news-btn { flex: 1; min-width: 0; justify-content: flex-start; height: 24px; }
+.news-tb .news-btn span { overflow: hidden; text-overflow: ellipsis; }
+.news-tb .tb { height: 24px; }
+.acc-btn img { width: 24px; height: 24px; image-rendering: pixelated; }
+
+/* ===== Контейнер страниц (окно сборки и настройки) ===== */
+.pagewin { display: flex; flex-direction: column; height: 100%; }
+.pc { flex: 1; min-height: 0; display: flex; }
+.pc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0 6px 0 6px; }
+.pc-header { flex: none; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; padding: 6px 0 6px; }
+.pc-stack { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.page.scroll { overflow-y: auto; padding-right: 2px; }
+.pc-buttons { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 6px; }
+.pc-buttons .sp { flex: 1; }
+
+/* Страница с таблицей и панелью справа */
+.respage { flex: 1; min-height: 0; display: flex; gap: 0; }
+.respage .rp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.respage .rp-main > .qview { flex: 1; min-height: 0; }
+.respage .rp-bottom { display: flex; align-items: center; gap: 6px; }
+.respage .rp-bottom .le { flex: 1; }
+.respage .widebar { width: auto; min-width: 150px; }
+
+/* Консоль игры (страница «Журнал Minecraft») */
+.logpage { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.logview { flex: 1; min-height: 0; overflow: auto; padding: 3px 4px; background: var(--base); border: 1px solid var(--outline-l); font: var(--console-size, 10pt) var(--console-font, Consolas); line-height: 1.3; user-select: text; white-space: pre-wrap; word-break: break-all; cursor: text; }
+.logview .l-warn { color: #f5c211; }
+.logview .l-err { color: #ff6b6b; }
+.logview .l-fatal { color: #ff3a3a; font-weight: 600; }
+.logview .l-debug { color: #7f8fa6; }
+.logview .l-ol { color: var(--hl); }
+.logview mark { background: var(--hl); color: var(--hltext); }
+.logview.nowrap { white-space: pre; }
+.log-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.log-bar .le { flex: 1; min-width: 120px; }
+
+/* ===== Диалоги ===== */
+.dlg { display: flex; flex-direction: column; padding: 10px 11px 11px; gap: 8px; }
+.dlg .msg { display: flex; gap: 14px; align-items: flex-start; padding: 6px 4px 4px; }
+.dlg .msg .mi { width: 32px; height: 32px; flex: none; }
+.dlg .msg .mt { flex: 1; white-space: pre-wrap; line-height: 1.45; user-select: text; max-width: 520px; padding-top: 6px; }
+.dlg .buttons { display: flex; justify-content: flex-end; gap: 6px; padding-top: 4px; }
+.dlg .buttons .left { margin-right: auto; }
+.dlg .field { display: flex; flex-direction: column; gap: 4px; }
+.dlg .grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center; }
+.dlg .err { color: #ff6b6b; min-height: 15px; }
+.light .dlg .err { color: #c62828; }
+
+/* ===== Новая сборка ===== */
+.newinst { display: flex; flex-direction: column; height: 100%; padding: 9px; gap: 8px; }
+.ni-top { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 8px; align-items: center; }
+.ni-top .ni-icon { grid-row: span 2; width: 80px; height: 80px; border: 1px solid transparent; border-radius: 2px; background: none; padding: 0; display: flex; align-items: center; justify-content: center; }
+.ni-top .ni-icon:hover { border-color: var(--outline); background: linear-gradient(var(--btn-h1), var(--btn-h2)); }
+.ni-top .ni-icon img { width: 64px; height: 64px; object-fit: contain; }
+.hline { border-top: 1px solid var(--sep-d); border-bottom: 1px solid var(--sep-l); height: 0; }
+.ni-body { flex: 1; min-height: 0; display: flex; border: 1px solid var(--outline-l); background: var(--window); }
+.ni-body > .qview.pages { border: 0; border-right: 1px solid var(--outline-l); }
+.ni-page { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0 8px 8px; }
+.vsel { display: flex; gap: 8px; min-height: 0; flex: 1; }
+.vsel > .qview { flex: 1; min-height: 0; }
+.vsel .vfilter { width: 130px; display: flex; flex-direction: column; gap: 5px; }
+.vsel .vfilter .sp { flex: 1; }
+
+/* Выбор модов/модпаков (ResourcePage) */
+.respick { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.respick .rs-top { display: flex; gap: 6px; }
+.respick .rs-top .le { flex: 1; }
+.respick .rs-body { flex: 1; min-height: 0; display: flex; gap: 0; }
+.rs-list { overflow-y: auto; }
+.rs-item { display: flex; gap: 8px; padding: 4px 6px; min-height: 56px; align-items: center; }
+.rs-item img { width: 48px; height: 48px; object-fit: contain; flex: none; border-radius: 3px; }
+.rs-item .rs-t { min-width: 0; flex: 1; }
+.rs-item .rs-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-item .rs-name small { font-weight: 400; opacity: .7; }
+.rs-item .rs-desc { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; opacity: .85; }
+.rs-item.sel { background: var(--hl); color: var(--hltext); }
+.rs-item.picked .rs-name::after { content: ' ✔'; color: var(--hl); }
+.rs-item.sel.picked .rs-name::after { color: var(--hltext); }
+.rs-item.installed { opacity: .6; }
+.rs-desc-pane { overflow-y: auto; padding: 8px 10px; background: var(--base); border: 1px solid var(--outline-l); user-select: text; line-height: 1.45; }
+.rs-desc-pane img { max-width: 100%; height: auto; }
+.rs-desc-pane h1, .rs-desc-pane h2, .rs-desc-pane h3 { font-size: 14px; margin: 10px 0 4px; }
+.rs-desc-pane a { color: var(--link); }
+.rs-bottom { display: flex; align-items: center; gap: 6px; }
+.rs-bottom .sp { flex: 1; }
+
+/* ===== Друзья и помощник ===== */
+.fr-list .ql-item { min-height: 40px; }
+.fr-row { display: flex; align-items: center; gap: 8px; width: 100%; }
+.fr-row img { width: 32px; height: 32px; image-rendering: pixelated; border-radius: 2px; }
+.fr-row .fr-n { font-weight: 600; }
+.fr-row .fr-s { opacity: .75; font-size: 11px; }
+.fr-dot { width: 8px; height: 8px; border-radius: 50%; background: #888; flex: none; }
+.fr-dot.online { background: #4caf50; } .fr-dot.playing { background: var(--hl); } .fr-dot.hosting { background: #2fa3c6; }
+.chat { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; background: var(--base); border: 1px solid var(--outline-l); user-select: text; }
+.chat .cm { margin: 3px 0; line-height: 1.4; }
+.chat .cm b { color: var(--hl); }
+.chat .cm.me b { color: var(--link); }
+.chat .cm .tm { opacity: .5; font-size: 10px; margin-right: 4px; }
+.ai-log { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; background: var(--base); border: 1px solid var(--outline-l); user-select: text; line-height: 1.45; }
+.ai-log .am { margin: 0 0 10px; }
+.ai-log .am .who { font-weight: 700; margin-bottom: 2px; }
+.ai-log .am.user .who { color: var(--link); }
+.ai-log .am.bot .who { color: var(--hl); }
+.ai-log ul { margin: 4px 0; padding-left: 18px; }
+
+/* Скины */
+.skin-prev { width: 220px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--base); border: 1px solid var(--outline-l); }
+.skin-prev canvas { display: block; }
+
+/* Скриншоты */
+.shots { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; padding: 6px; }
+.shot { width: 150px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px; border: 1px solid transparent; }
+.shot img { width: 144px; height: 81px; object-fit: cover; display: block; background: #000; }
+.shot span { width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.shot.sel { background: var(--hl); color: var(--hltext); }
+
+/* Предпросмотр темы */
+.theme-prev { display: flex; gap: 8px; align-items: stretch; }
+.theme-prev .cat-prev { width: 120px; height: 90px; flex: none; border: 1px solid var(--outline-l); background: var(--base) center / contain no-repeat; }
+.theme-prev .icons-row { display: flex; gap: 4px; flex-wrap: wrap; }
+.theme-prev .icons-row .btn { min-width: 0; width: 30px; padding: 0; }
+.wall-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.wall-pick button { height: 56px; border: 2px solid transparent; border-radius: 2px; background: center / cover; padding: 0; }
+.wall-pick button.on { border-color: var(--hl); }

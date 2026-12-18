@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net, clipboard, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net, clipboard, nativeImage, nativeTheme } = require('electron');
 const crypto = require('crypto');
 
 // olimg:// отдаёт картинки с Modrinth/CurseForge через кэш на диске
@@ -20,6 +20,8 @@ const srv = require('./server');
 const four = require('./four');
 const discord = require('./discord');
 const gpu = require('./gpu');
+const windows = require('./windows');
+const accounts = require('./accounts');
 const lastStart = new Map(); // id -> время последнего запуска, чтобы найти свежий отчёт о краше
 
 // Пути и настройки
@@ -30,7 +32,7 @@ const TMP = path.join(ROOT, 'tmp');
 const SETTINGS_FILE = path.join(ROOT, 'settings.json');
 [ROOT, DATA, INSTANCES, TMP].forEach(d => fs.mkdirSync(d, { recursive: true }));
 
-const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, fullscreen: false, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5', autoFix: false, discordId: '', applyProfile: true, gpuHigh: true, clips: false, clipKey: 'F8', clipLen: 60 };
+const DEFAULTS = { username: 'Player', ramMin: 0, ramMax: 0, javaPath: '', jvmArgs: '', cfApiKey: '', width: 1280, height: 720, fullscreen: false, closeOnLaunch: false, accent: '#1bd96a', claudeKey: '', aiModel: 'claude-sonnet-5-5', autoFix: false, discordId: '', applyProfile: true, gpuHigh: true, clips: false, uiTheme: 'dark', iconTheme: 'auto', cat: { on: false, wall: 'trails', opacity: 100, fit: 'fit' }, instSort: 'recent', statusBar: true, lockToolbars: false, showConsole: false, showConsoleError: true, autoCloseConsole: false, editOnDoubleClick: false, showGameTime: true, showGlobalTime: true, collapsed: [], consoleFont: 'Consolas', consoleSize: 10, clipKey: 'F8', clipLen: 60 };
 const readJSON = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } };
 const writeJSON = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
 extras.init(ROOT, readJSON, writeJSON);
@@ -39,17 +41,26 @@ content.initMetaCache(path.join(ROOT, 'cache', 'jarmeta.json'));
 const BUILTIN_CF_KEY = '$2a$10$BenzcYd03klQgCrYJE3jnOLAByKLORUoeyKS/jAVHNfEQmsk/R7A6';
 const getSettings = () => ({ ...DEFAULTS, ...readJSON(SETTINGS_FILE, {}) });
 const cfKey = () => getSettings().cfApiKey || BUILTIN_CF_KEY;
+accounts.init(path.join(ROOT, 'accounts.json'), readJSON, writeJSON, getSettings().username);
+// светлая или тёмная рамка окон Windows под тему лаунчера
+const LIGHT_THEMES = new Set(['bright', 'light', 'paper', 'w_axolotl', 'w_babybee']);
+const applyNativeTheme = () => { nativeTheme.themeSource = LIGHT_THEMES.has(getSettings().uiTheme) ? 'light' : 'dark'; };
+applyNativeTheme();
 
 let win;
 const running = new Map(); // id -> child process
-const send = (ch, payload) => win && !win.isDestroyed() && win.webContents.send(ch, payload);
+const send = (ch, payload) => windows.broadcast(ch, payload);
+const focusWin = () => windows.focused() || win;
 
 // Сборки
 const instDir = id => path.join(INSTANCES, id);
 const gameDir = id => path.join(instDir(id), 'minecraft');
 const instFile = id => path.join(instDir(id), 'instance.json');
 const loadInst = id => readJSON(instFile(id), null);
-const saveInst = inst => writeJSON(instFile(inst.id), inst);
+// любое изменение сборки видят все окна (главное окно, окно сборки)
+let instChangedT = null;
+const instChanged = () => { clearTimeout(instChangedT); instChangedT = setTimeout(() => send('instances:changed', null), 250); };
+const saveInst = inst => { writeJSON(instFile(inst.id), inst); instChanged(); };
 
 function listInstances() {
   return fs.readdirSync(INSTANCES)
@@ -190,6 +201,7 @@ async function launch(id, extra = {}) {
   if (running.has(id)) throw new Error('Сборка уже запущена');
   const inst = loadInst(id);
   const s = getSettings();
+  if (s.showConsole && !extra.safe) { try { openWin('inst', `${id}/log`); } catch {} }
   // Журнал запуска: всё, что видно в консоли, пишется ещё и в файл logs/<сборка>.log — его можно отправить другу
   const LOGS = path.join(ROOT, 'logs');
   fs.mkdirSync(LOGS, { recursive: true });
@@ -263,14 +275,25 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
   stepStatus('Проверяю загрузчик модов…');
   const loaderInfo = (await ensureLoader(inst)) || {};
   const custom = loaderInfo.custom;
-  // свой скин без лицензии: authlib-injector + локальный сервер профилей (работает в любой версии, без модов)
-  const nick = (s.username || 'Player').trim();
+  // аккаунт: свой у сборки или по умолчанию (Ely.by или офлайн-ник)
+  stepStatus('Проверяю аккаунт…');
+  const acc = await accounts.forLaunch(inst.account && accounts.get(inst.account) ? inst.account : null);
+  const nick = (acc?.name || s.username || 'Player').trim();
   const { Client, Authenticator } = require('minecraft-launcher-core');
   let authorization = Authenticator.getAuth(nick);
   const agentArgs = [];
   const skin = extras.skinGet();
   const fSkins = friends.friendSkins();
-  if (!extra.safe && ((skin && skin.inGame) || fSkins.length)) {
+  if (acc?.type === 'elyby') {
+    // Ely.by: игра входит под этим аккаунтом, скин берётся с ely.by и его видят все на серверах с Ely.by
+    step(`Аккаунт: ${acc.name} (Ely.by)`);
+    authorization = { access_token: acc.accessToken, client_token: acc.clientToken, uuid: acc.uuid, name: acc.name, user_properties: '{}', meta: { type: 'mojang', demo: false } };
+    try {
+      const jar = await ygg.ensureInjector(path.join(ROOT, 'tools'), require('./net'));
+      agentArgs.push(`-javaagent:${jar}=ely.by`);
+    } catch (e) { ev('log', `[OneLauncher] Модуль Ely.by не скачался: ${e.message}\n`); }
+  } else if (!extra.safe && ((skin && skin.inGame) || fSkins.length)) {
+    step(`Аккаунт: ${nick} (офлайн)`);
     try {
       stepStatus('Подключаю скины…');
       const jar = await ygg.ensureInjector(path.join(ROOT, 'tools'), require('./net'));
@@ -279,9 +302,11 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
       authorization = ygg.setPlayer(nick, skin && skin.inGame ? extras.skinPath() : null, skin?.model);
       agentArgs.push(`-javaagent:${jar}=${ygg.apiRoot()}`, '-Dauthlibinjector.noShowServerName', '-Dauthlibinjector.disableHttpd');
     } catch (e) { ev('log', `[OneLauncher] Скин не подключился: ${e.message}\n`); }
-  }
+  } else step(`Аккаунт: ${nick} (офлайн)`);
 
   const ramMax = inst.ramMax || s.ramMax || autoRam();
+  // размер окна игры: свой у сборки (как «Переопределить» в Prism) или общий
+  const wnd = inst.window && inst.window.override ? { fullscreen: !!inst.window.fullscreen, width: +inst.window.width || s.width, height: +inst.window.height || s.height } : { fullscreen: !!s.fullscreen, width: s.width, height: s.height };
   const client = new Client();
   const javaVer = vjson.javaVersion?.majorVersion || 8;
   const opts = {
@@ -293,7 +318,7 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
     // одинаковые -Xms и -Xmx: Java не растягивает память во время игры, меньше подлагиваний
     // стартовая память небольшая: Java не забирает сразу всё, игра стартует быстрее и не падает на слабых ПК
     memory: { max: `${ramMax}M`, min: `${extra.safe ? 512 : inst.ramMin || s.ramMin || Math.min(ramMax, 2048)}M` },
-    window: s.fullscreen ? { fullscreen: true } : { width: s.width, height: s.height },
+    window: wnd.fullscreen ? { fullscreen: true } : { width: wnd.width, height: wnd.height },
     customArgs: extra.safe ? ['-Dfile.encoding=UTF-8'] : [...agentArgs, ...(inst.jvmArgs || s.jvmArgs || smartJvm(javaVer, ramMax)).split(/\s+/).filter(Boolean)],
     // cwd = папка сборки: многие моды (FancyMenu и др.) пишут файлы по относительным путям
     overrides: { gameDirectory: gameDir(id), cwd: gameDir(id), maxSockets: 32, detached: false },
@@ -305,7 +330,7 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
     else opts.customLaunchArgs = ['--server', host, '--port', port || '25565'];
   }
 
-  step(`Память: до ${ramMax} МБ (старт ${opts.memory.min}) · окно ${s.fullscreen ? 'на весь экран' : `${s.width}×${s.height}`}`);
+  step(`Память: до ${ramMax} МБ (старт ${opts.memory.min}) · окно ${wnd.fullscreen ? 'на весь экран' : `${wnd.width}×${wnd.height}`}`);
   step(`Настройки Java: ${opts.customArgs.filter(a => !a.startsWith('-javaagent')).join(' ') || 'стандартные'}`);
   step(agentArgs.length ? 'Скины: подключены (свой и друзей)' : 'Скины: выключены');
   let lastTask = '', windowShown = false, gameReady = false;
@@ -380,6 +405,12 @@ async function launchInner(id, extra, inst, s, ev, step, stepStatus, logOut, t0,
       return;
     }
     ev('closed', { code, reason: why || EXIT_CODES[code] || null, crash: info });
+    // окно консоли как в Prism: показать при краше, спрятать после нормального выхода
+    try {
+      const cs = getSettings();
+      if (code && cs.showConsoleError) openWin('inst', `${id}/log`);
+      else if (!code && cs.autoCloseConsole) windows.byKey.get('inst:' + id)?.close();
+    } catch {}
     send('perf:game', running.size > 0);
     if (!running.size) { discord.setActivity(null); clipsOn(false); }
     if (s.closeOnLaunch) win?.restore();
@@ -476,8 +507,58 @@ const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => {
 const hs = (ch, fn) => h(ch, async (...a) => { const r = await fn(...a); skinChanged(); return r; });
 
 h('settings:get', () => getSettings());
+
+// ===== Окна (как в Prism: отдельные окна сборки, настроек и диалоги) =====
+const WIN_SIZES = {
+  inst: { width: 820, height: 560, minWidth: 600, minHeight: 400 },
+  settings: { width: 800, height: 600, minWidth: 600, minHeight: 420 },
+  new: { width: 820, height: 640, minWidth: 640, minHeight: 480 },
+  download: { width: 1000, height: 640, minWidth: 720, minHeight: 480 },
+  friends: { width: 760, height: 520, minWidth: 560, minHeight: 380 },
+  ai: { width: 760, height: 600, minWidth: 560, minHeight: 420 },
+  skins: { width: 720, height: 520, minWidth: 560, minHeight: 400 },
+  log: { width: 760, height: 520, minWidth: 480, minHeight: 300 },
+};
+const WIN_TITLES = { settings: 'Настройки', new: 'Новая сборка', friends: 'Друзья', ai: 'Помощник', skins: 'Управление скинами', log: 'Журнал лаунчера' };
+function openWin(kind, arg = '', opts = {}) {
+  const size = WIN_SIZES[kind] || { width: 700, height: 500 };
+  const modalKinds = new Set(['new', 'download', 'skins']);
+  const parent = opts.parent || (modalKinds.has(kind) ? focusWin() : null);
+  const inst = (kind === 'inst' || kind === 'download') ? loadInst(String(arg).split('/')[0]) : null;
+  const title = kind === 'inst' ? `Окно консоли для ${inst?.name || arg}` : kind === 'download' ? `Скачать: ${inst?.name || ''}` : WIN_TITLES[kind] || 'OneLauncher';
+  const key = kind === 'inst' ? 'inst:' + String(arg).split('/')[0] : modalKinds.has(kind) ? null : kind;
+  return windows.create({ route: arg ? `${kind}/${arg}` : kind, key, parent, modal: modalKinds.has(kind), title, ...size });
+}
+ipcMain.handle('win:open', (e, kind, arg) => { try { openWin(String(kind), arg ? String(arg) : '', { parent: ['download', 'skins'].includes(kind) ? windows.fromSender(e.sender) : null }); return { ok: true, data: true }; } catch (err) { return { ok: false, error: err.message }; } });
+ipcMain.handle('win:dialog', async (e, spec) => ({ ok: true, data: await windows.dialog(windows.fromSender(e.sender), spec || {}) }));
+ipcMain.handle('win:spec', e => ({ ok: true, data: windows.specOf(e.sender) }));
+ipcMain.handle('win:result', (e, v) => { windows.setResult(e.sender, v); return { ok: true, data: true }; });
+ipcMain.handle('win:fit', (e, w, hh) => { windows.fit(e.sender, w, hh); return { ok: true, data: true }; });
+ipcMain.handle('win:close', e => { windows.fromSender(e.sender)?.close(); return { ok: true, data: true }; });
+ipcMain.handle('win:title', (e, t) => { windows.fromSender(e.sender)?.setTitle(String(t)); return { ok: true, data: true }; });
+
+// ===== Аккаунты (Ely.by и офлайн) =====
+// ник по умолчанию нужен друзьям и старым частям лаунчера
+function syncNick() {
+  const a = accounts.getDefault();
+  const s = getSettings();
+  if (a && s.username !== a.name) { writeJSON(SETTINGS_FILE, { ...s, username: a.name }); friends.setNick(a.name); }
+  send('accounts:changed', accounts.list());
+  return accounts.list();
+}
+h('accounts:list', () => accounts.list());
+h('accounts:addEly', async (login, password, totp) => { const r = await accounts.addEly(login, password, totp); if (!r.needTotp) syncNick(); return r; });
+h('accounts:addOffline', (name, allow) => { const r = accounts.addOffline(name, allow); syncNick(); return r; });
+h('accounts:refresh', async id => { const r = await accounts.refresh(id); syncNick(); return r; });
+h('accounts:remove', async id => { await accounts.remove(id); return syncNick(); });
+h('accounts:setDefault', id => { accounts.setDefault(id); return syncNick(); });
+h('accounts:move', (id, dir) => { accounts.move(id, dir); return syncNick(); });
+h('accounts:register', () => { shell.openExternal('https://account.ely.by/register'); return true; });
+h('accounts:elySkin', () => { shell.openExternal('https://ely.by/skins'); return true; });
 h('settings:set', patch => {
   const s = { ...getSettings(), ...patch }; writeJSON(SETTINGS_FILE, s);
+  if ('uiTheme' in patch) applyNativeTheme();
+  send('settings:changed', s);
   if (patch.username) friends.setNick(patch.username.trim());
   if ('discordId' in patch) discord.configure(s.discordId);
   if ('clips' in patch || 'clipKey' in patch) clipsOn(running.size > 0);
@@ -525,12 +606,43 @@ h('inst:share', (id, folder, on) => {
   return inst.shared;
 });
 h('inst:delete', id => { if (running.has(id)) throw new Error('Сначала закрой игру'); unlinkShared(id); fs.rmSync(instDir(id), { recursive: true, force: true }); return true; });
-h('inst:copy', id => {
+h('inst:copy', (id, opts = {}) => {
   const src = loadInst(id);
-  const copy = createInstance({ ...src, name: src.name + ' (копия)' });
+  const copy = createInstance({ ...src, name: (opts.name || src.name + ' (копия)').trim(), group: opts.group ?? src.group });
   fs.cpSync(gameDir(id), gameDir(copy.id), { recursive: true });
-  const full = { ...src, id: copy.id, name: copy.name, created: Date.now(), playTime: 0, lastPlayed: null };
+  const full = { ...src, id: copy.id, name: copy.name, group: copy.group, created: Date.now(), playTime: opts.keepTime ? src.playTime : 0, lastPlayed: null };
+  if (opts.noSaves) fs.rmSync(path.join(gameDir(copy.id), 'saves'), { recursive: true, force: true });
   saveInst(full); return full;
+});
+// Ярлык сборки на рабочем столе (как «Создать ярлык» в Prism): двойной клик сразу запускает игру
+h('inst:shortcut', id => {
+  const inst = loadInst(id);
+  if (process.platform !== 'win32') throw new Error('Ярлыки пока работают только в Windows');
+  const file = path.join(app.getPath('desktop'), `${inst.name.replace(/[<>:"/\\|?*]/g, '_')}.lnk`);
+  const args = app.isPackaged ? `--launch "${id}"` : `"${app.getAppPath()}" --launch "${id}"`;
+  if (!shell.writeShortcutLink(file, 'create', { target: process.execPath, args, description: `Запустить ${inst.name} в OneLauncher`, icon: process.execPath, iconIndex: 0 })) throw new Error('Не получилось создать ярлык');
+  return file;
+});
+// Экспорт сборки целиком в zip (как «Prism Launcher (zip)»)
+h('inst:exportZip', async id => {
+  const inst = loadInst(id);
+  const r = await dialog.showSaveDialog(focusWin(), { defaultPath: `${inst.name.replace(/[<>:"/\\|?*]/g, '_')}.zip`, filters: [{ name: 'Архив сборки', extensions: ['zip'] }] });
+  if (r.canceled) return null;
+  const AdmZip = require('adm-zip');
+  const z = new AdmZip();
+  z.addFile('instance.json', Buffer.from(JSON.stringify({ ...inst, running: undefined }, null, 2)));
+  z.addLocalFolder(gameDir(id), 'minecraft', f => !/(^|[\\/])(logs|crash-reports)([\\/]|$)|\.part$/.test(f));
+  await new Promise((res, rej) => z.writeZip(r.filePath, e => (e ? rej(e) : res())));
+  shell.showItemInFolder(r.filePath);
+  return r.filePath;
+});
+// Удаление в корзину Windows (можно вернуть), как в Prism
+h('inst:trash', async id => {
+  if (running.has(id)) throw new Error('Сначала закрой игру');
+  unlinkShared(id);
+  try { await shell.trashItem(instDir(id)); } catch { fs.rmSync(instDir(id), { recursive: true, force: true }); }
+  instChanged();
+  return true;
 });
 h('inst:open', (id, sub = '') => { const p = path.join(gameDir(id), sub); fs.mkdirSync(p, { recursive: true }); return shell.openPath(p); });
 h('inst:launch', (id, extra) => launch(id, extra || {}));
@@ -646,7 +758,7 @@ const wallFile = () => WALL_EXT.map(e => path.join(ROOT, `wallpaper.${e}`)).find
 h('wall:get', () => { const f = wallFile(); return f ? { url: require('url').pathToFileURL(f).href + '?t=' + fs.statSync(f).mtimeMs, video: /\.(mp4|webm)$/.test(f) } : null; });
 h('wall:pick', async kind => {
   const video = kind === 'video';
-  const r = await dialog.showOpenDialog(win, { title: video ? 'Видео для фона' : 'Картинка для фона', filters: [video ? { name: 'Видео', extensions: ['mp4', 'webm'] } : { name: 'Картинки', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(focusWin(), { title: video ? 'Видео для фона' : 'Картинка для фона', filters: [video ? { name: 'Видео', extensions: ['mp4', 'webm'] } : { name: 'Картинки', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   const ext = path.extname(r.filePaths[0]).slice(1).toLowerCase().replace('jpeg', 'jpg');
   if (!WALL_EXT.includes(ext)) throw new Error('Такой формат не подходит');
@@ -661,7 +773,7 @@ h('ui:zoom', z => { const f = Math.min(1.5, Math.max(0.75, +z || 1)); if (win) w
 // ===== Скины =====
 h('skin:get', () => extras.skinGet());
 hs('skin:pick', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Выбери скин', filters: [{ name: 'Скин Minecraft', extensions: ['png'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(focusWin(), { title: 'Выбери скин', filters: [{ name: 'Скин Minecraft', extensions: ['png'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return extras.skinGet();
   return extras.skinFromFile(r.filePaths[0]);
 });
@@ -894,7 +1006,7 @@ h('inst:removeFile', (id, folder, name) => {
 });
 h('inst:addLocal', async (id, folder) => {
   const filters = folder === 'saves' ? [{ name: 'Мир (zip)', extensions: ['zip'] }] : folder === 'mods' ? [{ name: 'Моды', extensions: ['jar'] }] : [{ name: 'Архивы', extensions: ['zip'] }];
-  const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters });
+  const r = await dialog.showOpenDialog(focusWin(), { properties: ['openFile', 'multiSelections'], filters });
   if (r.canceled) return [];
   const out = [];
   for (const f of r.filePaths) {
@@ -903,8 +1015,19 @@ h('inst:addLocal', async (id, folder) => {
   }
   return out;
 });
+// файлы, перетащенные в окно сборки (моды, ресурспаки, шейдеры, миры в zip)
+h('inst:importFiles', (id, folder, files) => {
+  if (!['mods', 'resourcepacks', 'shaderpacks', 'saves'].includes(folder)) throw new Error('Нельзя');
+  const out = [];
+  for (const f of (files || []).map(String)) {
+    if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) continue;
+    if (folder === 'saves') out.push(...content.extractWorld(f, path.join(gameDir(id), 'saves'), path.basename(f, '.zip')));
+    else { fs.mkdirSync(path.join(gameDir(id), folder), { recursive: true }); fs.copyFileSync(f, path.join(gameDir(id), folder, path.basename(f))); out.push(path.basename(f)); }
+  }
+  return out;
+});
 h('inst:pickIcon', async id => {
-  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Картинки', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }] });
+  const r = await dialog.showOpenDialog(focusWin(), { properties: ['openFile'], filters: [{ name: 'Картинки', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }] });
   if (r.canceled) return null;
   const inst = loadInst(id); inst.icon = copyIcon(id, r.filePaths[0]); saveInst(inst);
   return inst.icon;
@@ -953,6 +1076,8 @@ async function installPackInst(source, meta = {}) {
     if (getSettings().applyProfile) { try { four.profileApply(id, { force: true }); } catch {} }
     if (meta.ram) { inst.ramMax = meta.ram; }
     if (meta.featured) inst.pack.featured = meta.featured;
+    // моды, которые автор запретил качать из лаунчеров: окно сборки покажет кнопки для загрузки со страницы
+    inst.blocked = (r.blocked || []).filter(b => b.url);
     saveInst(inst);
     return { inst, blocked: r.blocked };
   } catch (e) { fs.rmSync(instDir(id), { recursive: true, force: true }); throw e; }
@@ -1045,6 +1170,7 @@ h('featured:update', async id => {
     }
     const fresh = loadInst(inst.id);
     fresh.pack = { ...fresh.pack, version: p.version, files: [...now] };
+    fresh.blocked = (r.blocked || []).filter(b => b.url);
     fresh.loaderVersion = r.loaderVersion || fresh.loaderVersion;
     if (p.ram && (fresh.ramMax || 0) < p.ram) fresh.ramMax = p.ram;
     saveInst(fresh);
@@ -1059,7 +1185,7 @@ h('cf:manual', (instId, item) => new Promise((resolve, reject) => {
   const m = String(item.url || '').match(/^https:\/\/www\.curseforge\.com\/minecraft\/[\w-]+\/[\w-]+\/files\/(\d+)$/);
   if (!m) return reject(new Error('Неверная ссылка'));
   const dl = item.url.replace(/\/files\/(\d+)$/, '/download/$1');
-  const w = new BrowserWindow({ width: 1100, height: 760, parent: win, title: `Скачать ${item.name}`, autoHideMenuBar: true, backgroundColor: '#101113',
+  const w = new BrowserWindow({ width: 1100, height: 760, parent: focusWin(), title: `Скачать ${item.name}`, autoHideMenuBar: true, backgroundColor: '#101113',
     webPreferences: { partition: 'persist:cfweb', contextIsolation: true, sandbox: true } });
   let done = false;
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\/(www\.)?curseforge\.com\//.test(url)) w.loadURL(url); return { action: 'deny' }; });
@@ -1078,6 +1204,29 @@ h('cf:manual', (instId, item) => new Promise((resolve, reject) => {
   w.loadURL(dl);
 }));
 h('cf:search', params => content.cfSearch(cfKey(), params));
+h('cf:files', (modId, filter) => content.cfFiles(cfKey(), modId, filter || {}));
+h('cf:install', async (instId, modId, classId, fileId) => {
+  const inst = loadInst(instId);
+  const r = await content.cfInstall(cfKey(), inst, gameDir(instId), modId, classId, fileId, m => send('launch:event', { id: instId, kind: 'log', data: m }));
+  saveInst(inst);
+  return r;
+});
+// текст файла из папки сборки (журналы, отчёты о крашах) для «Другие журналы»
+h('inst:readText', (id, rel) => {
+  const f = path.resolve(gameDir(id), String(rel));
+  if (!f.startsWith(path.resolve(gameDir(id)) + path.sep) || !fs.existsSync(f)) throw new Error('Файл не найден');
+  if (/\.gz$/i.test(f)) return require('zlib').gunzipSync(fs.readFileSync(f)).toString('utf8').slice(-2000000);
+  const st = fs.statSync(f);
+  const fd = fs.openSync(f, 'r'); const len = Math.min(st.size, 3000000); const buf = Buffer.alloc(len);
+  fs.readSync(fd, buf, 0, len, st.size - len); fs.closeSync(fd);
+  return buf.toString('utf8');
+});
+h('inst:deleteFile', async (id, rel) => {
+  const f = path.resolve(gameDir(id), String(rel));
+  if (!f.startsWith(path.resolve(gameDir(id)) + path.sep)) throw new Error('Нет доступа');
+  try { await shell.trashItem(f); } catch { fs.rmSync(f, { recursive: true, force: true }); }
+  return true;
+});
 h('cf:desc', id => content.cfDescription(cfKey(), id));
 h('cf:installMap', async (instId, map) => {
   const file = (map.files || []).find(f => f.downloadUrl);
@@ -1088,7 +1237,7 @@ h('cf:installMap', async (instId, map) => {
 });
 h('dialog:pick', async kind => {
   const filters = kind === 'image' ? [{ name: 'Картинки', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }] : [{ name: 'Модпак (.mrpack, .zip)', extensions: ['mrpack', 'zip'] }];
-  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters });
+  const r = await dialog.showOpenDialog(focusWin(), { properties: ['openFile'], filters });
   if (r.canceled) return null;
   const p = r.filePaths[0];
   return { path: p, url: 'file://' + p.replace(/\\/g, '/') };
@@ -1172,7 +1321,7 @@ h('share:import', async (code, meta = {}) => {
 });
 h('share:mrpack', async id => {
   const inst = await withLoaderVersion(loadInst(id));
-  const r = await dialog.showSaveDialog(win, { defaultPath: `${inst.name.replace(/[<>:"/\\|?*]/g, '_')}.mrpack`, filters: [{ name: 'Модпак Modrinth', extensions: ['mrpack'] }] });
+  const r = await dialog.showSaveDialog(focusWin(), { defaultPath: `${inst.name.replace(/[<>:"/\\|?*]/g, '_')}.mrpack`, filters: [{ name: 'Модпак Modrinth', extensions: ['mrpack'] }] });
   if (r.canceled) return null;
   const res = await share.exportMrpack(inst, gameDir(id), r.filePath);
   shell.showItemInFolder(r.filePath);
@@ -1183,7 +1332,7 @@ h('clipboard:read', () => clipboard.readText().slice(0, 20000));
 h('clipboard:write', text => { clipboard.writeText(String(text)); return true; });
 h('clipboard:image', dataUrl => { clipboard.writeImage(nativeImage.createFromDataURL(String(dataUrl))); return true; });
 h('file:saveImage', async (dataUrl, name) => {
-  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('pictures'), String(name || 'image.png').replace(/[<>:"/\\|?*]/g, '_')), filters: [{ name: 'PNG', extensions: ['png'] }] });
+  const r = await dialog.showSaveDialog(focusWin(), { defaultPath: path.join(app.getPath('pictures'), String(name || 'image.png').replace(/[<>:"/\\|?*]/g, '_')), filters: [{ name: 'PNG', extensions: ['png'] }] });
   if (r.canceled || !r.filePath) return null;
   fs.writeFileSync(r.filePath, Buffer.from(String(dataUrl).split(',')[1], 'base64'));
   return r.filePath;
@@ -1191,6 +1340,10 @@ h('file:saveImage', async (dataUrl, name) => {
 
 h('open:url', url => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
 h('open:root', () => shell.openPath(ROOT));
+h('open:sub', name => {
+  const map = { root: ROOT, logs: path.join(ROOT, 'logs'), instances: INSTANCES, java: path.join(DATA, 'runtime'), cache: path.join(ROOT, 'cache'), tools: path.join(ROOT, 'tools') };
+  const p = map[name] || ROOT; fs.mkdirSync(p, { recursive: true }); return shell.openPath(p);
+});
 h('open:file', f => { if (f && path.resolve(f).startsWith(INSTANCES)) shell.openPath(f); return true; });
 
 // Обновления лежат в репозитории на GitHub (папка release).
@@ -1291,29 +1444,20 @@ const WIN_FILE = path.join(ROOT, 'window.json');
 function createWindow() {
   Menu.setApplicationMenu(null);
   const b = readJSON(WIN_FILE, {});
-  win = new BrowserWindow({
-    width: b.width || 1240, height: b.height || 780, x: b.x, y: b.y, minWidth: 960, minHeight: 600, show: false,
-    backgroundColor: '#101113', title: 'OneLauncher',
-    titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#101113', symbolColor: '#c2c5cc', height: 48 },
-    icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: true },
-  });
+  // главное окно с обычной рамкой Windows, как у Prism Launcher
+  win = windows.create({ route: 'main', key: 'main', title: `OneLauncher ${APP_VERSION}`, width: b.width || 980, height: b.height || 620, minWidth: 640, minHeight: 420, bounds: Number.isFinite(b.x) ? { x: b.x, y: b.y } : undefined });
+  windows.setMain(win);
+  win.on('page-title-updated', e => e.preventDefault());
   if (b.maximized) win.maximize();
-  win.once('ready-to-show', () => win.show());
+  // закрыли главное окно — закрываем и остальные (окна сборок, настройки)
+  win.on('closed', () => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.close(); });
   let saveT;
   const saveBounds = () => { clearTimeout(saveT); saveT = setTimeout(() => { if (!win || win.isDestroyed()) return; writeJSON(WIN_FILE, { ...(win.isMaximized() ? readJSON(WIN_FILE, {}) : win.getBounds()), maximized: win.isMaximized() }); }, 400); };
   win.on('resize', saveBounds); win.on('move', saveBounds);
-  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   win.webContents.once('did-finish-load', () => {
     try { ofs.rmSync(path.join(UPD_DIR, 'starting.lock'), { force: true }); } catch {}
     cleanOldUpdates();
   });
-  // F12 / Ctrl+Shift+I
-  win.webContents.on('before-input-event', (e, input) => {
-    if (input.type === 'keyDown' && (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i'))) win.webContents.toggleDevTools();
-  });
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 }
 
 const IMG_CACHE = path.join(ROOT, 'cache', 'images');
@@ -1358,7 +1502,13 @@ app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization');
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+// ярлык сборки на рабочем столе запускает лаунчер с --launch <id>
+const argLaunch = argv => { const i = argv.indexOf('--launch'); return i >= 0 ? argv[i + 1] : null; };
+app.on('second-instance', (_e, argv) => {
+  if (!win || win.isDestroyed()) { createWindow(); } else { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  const id = argLaunch(argv);
+  if (id && loadInst(id)) launch(id, {}).catch(e => send('launch:event', { id, kind: 'status', data: 'Ошибка: ' + e.message }));
+});
 
 // Любая непойманная ошибка лаунчера пишется в logs/launcher.log, а не роняет его молча
 function launcherLog(kind, err) {
@@ -1376,6 +1526,7 @@ h('log:renderer', (msg) => launcherLog('renderer', String(msg).slice(0, 4000)));
 if (gotLock) app.whenReady().then(() => {
   protocol.handle('olimg', handleImage);
   createWindow();
+  { const id = argLaunch(process.argv); if (id && loadInst(id)) setTimeout(() => launch(id, {}).catch(e => send('launch:event', { id, kind: 'status', data: 'Ошибка: ' + e.message })), 1500); }
   friends.setSkinDir(path.join(ROOT, 'friend-skins'));
   try { friends.start(path.join(ROOT, 'friends.json'), (getSettings().username || 'Player').trim(), snap => send('friends:update', snap), ev => send('friends:event', ev)); skinChanged(); } catch {}
   try { discord.configure(getSettings().discordId); } catch {}
